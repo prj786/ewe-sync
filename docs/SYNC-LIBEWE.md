@@ -329,3 +329,53 @@ page's Japanese line takes the machine's fallback face, libewe AGENTS.md).
   `avatar`, `tests/ui.rs`) + 27 in the core. Shots of every phase-1 scene beside 0.18's in both
   themes match but for "Known differences". **Next**: phase 2 (2a–2d in parallel), then
   phase 3.
+
+- 2026-12-06: **phase 2c built** on `sync/mail` (Mail + Google). Mail: the accounts with their
+  ⋯ menu (Change…, Remove…), "Password missing", the unread check (checking, the list, none,
+  can't check), the add/change sheet (email first, autoconfig 450 ms after the last key until a
+  server is typed, the Gmail alert, autoconfig's note, Servers with the port following the
+  security, the errors, Signing in…), the remove dialog; Google: the client file's two steps
+  (valid / not usable / missing, the path's copy, the console), the connection (nothing yet,
+  not connected, waiting with the consent page's Open/Copy, the account with Gmail, its
+  permission and Reconnect, Drive), the connect error. Code: `app/src/mail.rs` and
+  `app/src/google.rs` (state, `Msg`, `Ask`, `Shot`, update, answers — `impl SyncApp` there),
+  `view/mail.rs`, `view/google.rs`, `view/accounts.rs` (what both draw alike), `tests/mail.rs`
+  (30 tests: every menu item, sheet field, dialog, Esc order, Tab, the menu by keyboard); the
+  app hands over with `Message::Mail|Google`, `Ask::Mail|Google`, `ShotStep::Mail|Google`, one
+  hook `accounts_entered(was)` (in `go`, `on_show`, `activate`) and Google in `refresh()` while
+  its pane is up. Back end: `Cmd::Mail*`/`Google*` (one block), the mock's answers (one block;
+  new parameters `unseen=0|error`, `google=ready`, `gclient=invalid`, `gmail=none`,
+  `gmailstate=scope`, `google_fail=1`), `sync_core::accounts::google_picture` (the profile's
+  picture, https only, ≤ 4 MB, raster by its bytes — the page drew `<img src>`). Passwords are
+  `mail::Secret` (no `Debug`), go to `ewe-mail` on stdin only and leave with the sheet. Scenes:
+  `mail`, `mail-{empty,many,loading,add,add-servers,add-gmail,add-error,add-smtp,signing,menu,
+  change,remove,checking,unread,unread-none,unread-error}`, `google`, `google-{out,invalid,ready,
+  waiting,error,read,none,scope}`; narrow: `--shot=mail|google|mail-many --shot-width=420`.
+  Shots of every scene beside 0.18 in both themes (`ref/` for the six phase-0 scenes; the
+  rest from the same page with a patched copy of the scrubbed devmock: the scratchpad's
+  `sync-port/p2-mail/{ref,new,side}`) match but for:
+  - libewe's menu opens start-aligned under the ⋯ (0.18: end-aligned); the group header's
+    overline is 8px in (`style::group_header`; 0.18 has it flush with the well — every pane);
+    wells 2px shorter (borders take no layout); the remove dialog's Cancel shows its focus
+    ring (libewe's alert dialog focuses it; WebKit showed no ring without a key press);
+    the add sheet's Email field shows its focus (0.18 focused it too; the headless page had
+    no window focus); a field's disabled look is libewe's
+  - on purpose: "Looking…" only before the first answer (0.18 showed it on every visit while
+    it read again; the list known stays); the Google note gets the space 0.18 lost ("click
+    through. A mail account"); autoconfig's spinner stops when its answer is stale (0.18 left
+    it spinning); the Google page is read when the window opens and while it is up (0.18:
+    every 30 s on every pane); Gmail's address in the mock is `sam@example.net` (phase-0's
+    `ref/google-*` show the scrub's `sam.doe@gmail.com`)
+  - narrow (< 480px): rows drop their trail under the text where it doesn't fit, as 0.18
+    did (`view::accounts::line`, a local `ListRow` with that rule); the page keeps 24px sides
+    (2d)
+  - gotchas: `on_show` can run twice for one window (`Started` and `window_opened`): what
+    resets a pane on "the window came up" runs only on the first (`shown` was false); a
+    `--shot=` step that lands before the window exists leaves a sheet off the edge (its slide's
+    frames are lost) — `Message::Shot` now waits for the window; under load (the dev box at
+    load 20) a debug build needs `SHOT_WAIT=6`, or the mock's answers miss the grab
+  - **libewe wants** (none blocking): `ListRow` with an element as description and the
+    narrow trail drop (then `accounts::line` goes); `Placement::BelowEnd` for a row's ⋯ menu;
+    an inline alert without a title; a step dot outside a Step indicator; **a disabled
+    `TextField` draws its value as plain text even when `secure`** (the sheet shows dots
+    itself while signing in — fix in libewe)

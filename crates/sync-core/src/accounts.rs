@@ -304,6 +304,40 @@ pub async fn google_logout() -> Result<Value, String> {
     Ok(run_tool("ewe-auth", &["logout"], None, &[]).await?.json)
 }
 
+/// The Google profile's picture (`ewe-auth status` → `profile.picture`, an
+/// https URL Google gave) as a `data:` URL, the way `cloud_avatar` answers:
+/// `{ok, path}`. The Tauri page drew it with `<img src>`; the libewe window
+/// fetches it once per URL. https only, at most 4 MB, a raster image by its
+/// bytes (never an SVG from the web).
+pub async fn google_picture(url: String) -> Result<Value, String> {
+    let url = url.trim();
+    if !url.starts_with("https://") || url.len() > 2048 || url.contains(char::is_whitespace) {
+        return Ok(json!({"ok": false, "error": "not-https"}));
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(estr)?;
+    let mut resp = match client.get(url).send().await {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => return Ok(json!({"ok": false, "error": "http", "status": r.status().as_u16()})),
+        Err(e) => {
+            return Ok(json!({"ok": false, "error": "unreachable", "message": e.to_string()}))
+        }
+    };
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(estr)? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > crate::cloud::AVATAR_MAX {
+            return Ok(json!({"ok": false, "error": "too-big"}));
+        }
+    }
+    match crate::cloud::avatar_data_url(&bytes, "") {
+        Some(data) => Ok(json!({"ok": true, "path": data, "bytes": bytes.len()})),
+        None => Ok(json!({"ok": false, "error": "not-an-image"})),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,6 +401,21 @@ mod tests {
             ..Default::default()
         };
         assert!(login_args("h.org", 993, "u", "p", false, &dash).is_err());
+    }
+
+    #[test]
+    fn a_picture_comes_over_https_only() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        for url in [
+            "http://example.net/a.png",
+            "file:///etc/passwd",
+            "https://exa mple.net/a.png",
+        ] {
+            let r = rt.block_on(google_picture(url.into())).unwrap();
+            assert_eq!(r["error"], "not-https", "{url}");
+        }
     }
 
     #[test]

@@ -15,6 +15,8 @@
 //! other language: no Fluent catalogue until ewe Sync gets a second language.
 
 pub mod app;
+pub mod google;
+pub mod mail;
 pub mod model;
 pub mod services;
 pub mod style;

@@ -31,6 +31,7 @@ use crate::services::backend::{Answer, Backend, Cmd};
 use crate::services::launch::Launch;
 use crate::services::mock::{Mock, Params};
 use crate::services::{avatar, events};
+use crate::{google, mail};
 
 /// The sections of the rail, in its order (Ctrl+1 … Ctrl+7). The ids are
 /// `ewe-sync --pane <id>`: public, they never change with the labels.
@@ -131,8 +132,49 @@ pub fn scene(name: &str) -> Option<(Pane, &'static str, Option<ShotStep>)> {
         "folders" => (Pane::Folders, "", None),
         "machine" => (Pane::Machine, "", None),
         "account" => (Pane::Account, "", None),
+        // ── Mail and Google (phase 2c) ──
         "mail" => (Pane::Mail, "", None),
+        "mail-empty" => (Pane::Mail, "mail=out", None),
+        "mail-many" => (Pane::Mail, "mail=many", None),
+        "mail-loading" => (Pane::Mail, "slow=mail_accounts", None),
+        "mail-add" => (Pane::Mail, "", mail_step(mail::Shot::Add)),
+        "mail-add-servers" => (Pane::Mail, "", mail_step(mail::Shot::AddServers)),
+        "mail-add-gmail" => (
+            Pane::Mail,
+            "",
+            mail_step(mail::Shot::AddTyped("you@gmail.com")),
+        ),
+        "mail-add-error" => (Pane::Mail, "", mail_step(mail::Shot::AddEmpty)),
+        "mail-add-smtp" => (Pane::Mail, "mail_fail=smtp", mail_step(mail::Shot::Signing)),
+        "mail-signing" => (
+            Pane::Mail,
+            "slow=mail_login",
+            mail_step(mail::Shot::Signing),
+        ),
+        "mail-menu" => (Pane::Mail, "", mail_step(mail::Shot::Menu)),
+        "mail-change" => (Pane::Mail, "", mail_step(mail::Shot::Change)),
+        "mail-remove" => (Pane::Mail, "", mail_step(mail::Shot::Remove)),
+        "mail-checking" => (Pane::Mail, "slow=mail_unseen", mail_step(mail::Shot::Check)),
+        "mail-unread" => (Pane::Mail, "", mail_step(mail::Shot::Check)),
+        "mail-unread-none" => (Pane::Mail, "unseen=0", mail_step(mail::Shot::Check)),
+        "mail-unread-error" => (Pane::Mail, "unseen=error", mail_step(mail::Shot::Check)),
         "google" => (Pane::Google, "", None),
+        "google-out" => (Pane::Google, "google=out", None),
+        "google-invalid" => (Pane::Google, "google=out&gclient=invalid", None),
+        "google-ready" => (Pane::Google, "google=ready", None),
+        "google-waiting" => (
+            Pane::Google,
+            "google=ready&slow=google_login",
+            Some(ShotStep::Google(google::Shot::Connect)),
+        ),
+        "google-error" => (
+            Pane::Google,
+            "google=ready&google_fail=1",
+            Some(ShotStep::Google(google::Shot::Connect)),
+        ),
+        "google-read" => (Pane::Google, "gmail=read", None),
+        "google-none" => (Pane::Google, "gmail=none", None),
+        "google-scope" => (Pane::Google, "gmailstate=scope", None),
         _ => return None,
     })
 }
@@ -144,6 +186,12 @@ pub enum ShotStep {
     SyncNow,
     /// Turn the first switch (Settings & apps) off: its toast.
     Toggle,
+    Mail(mail::Shot),
+    Google(google::Shot),
+}
+
+fn mail_step(s: mail::Shot) -> Option<ShotStep> {
+    Some(ShotStep::Mail(s))
 }
 
 /// What this computer remembers for Overview (the page's localStorage):
@@ -193,6 +241,8 @@ pub enum Ask {
     OpenSafe,
     /// nothing to show (the Sync now after Start syncing)
     Quiet,
+    Mail(mail::Ask),
+    Google(google::Ask),
 }
 
 #[derive(Debug, Clone)]
@@ -227,6 +277,10 @@ pub enum Message {
     BackUp,
     Toast(ToastEvent),
     Shot(ShotStep),
+    /// The Mail pane (`crate::mail`).
+    Mail(mail::Msg),
+    /// The Google pane (`crate::google`).
+    Google(google::Msg),
 }
 
 pub struct SyncApp {
@@ -262,6 +316,8 @@ pub struct SyncApp {
     pub toasts: Toasts<Message>,
     /// a window is on screen (refreshes stop while there is none)
     pub shown: bool,
+    pub mail: mail::MailPane,
+    pub google: google::GooglePane,
 }
 
 impl SyncApp {
@@ -295,6 +351,8 @@ impl SyncApp {
             consent_url: String::new(),
             toasts: Toasts::new().with_limit(1),
             shown: false,
+            mail: mail::MailPane::default(),
+            google: google::GooglePane::default(),
         }
     }
 
@@ -329,13 +387,17 @@ impl SyncApp {
             }
         }
         app.folders = get(Cmd::FoldersList).map(|v| model::read(&v));
+        // Mail and Google, as their panes read them
+        app.mail.accounts = get(Cmd::MailAccounts).map(|v| mail::read_accounts(&v));
+        app.google.client = get(Cmd::GoogleClientInfo).map(|v| google::Client::read(&v));
+        app.google.status = get(Cmd::GoogleStatus);
         app.shown = true;
         app.renav();
         app
     }
 
     /// Ask the back end; the answer comes back as `Message::Answer(ask, …)`.
-    fn ask(&self, cmd: Cmd, ask: Ask) -> Task<Message> {
+    pub(crate) fn ask(&self, cmd: Cmd, ask: Ask) -> Task<Message> {
         match &self.backend {
             Some(b) => b.call(cmd).map(move |a| Message::Answer(ask.clone(), a)),
             None => Task::none(),
@@ -364,13 +426,18 @@ impl SyncApp {
 
     /// App.svelte's `refresh`: the account, then (signed in) the one file, the
     /// browser and Safe.
-    fn refresh(&self) -> Task<Message> {
-        self.ask(Cmd::CloudStatus, Ask::Cloud)
+    pub(crate) fn refresh(&self) -> Task<Message> {
+        let google = if self.pane == Pane::Google {
+            self.google_read()
+        } else {
+            Task::none()
+        };
+        Task::batch([self.ask(Cmd::CloudStatus, Ask::Cloud), google])
     }
 
     /// The page's toast (Toasts.svelte): one at a time (a new one replaces
     /// the last), the tone's glyph, always a close button; 5 s, or `secs`.
-    fn say(&mut self, message: impl Into<String>, tone: Say, secs: Option<u64>) {
+    pub(crate) fn say(&mut self, message: impl Into<String>, tone: Say, secs: Option<u64>) {
         use ewe::theme::Tone as T;
         let (glyph, t) = match tone {
             Say::Info => ("info", T::Neutral),
@@ -704,6 +771,8 @@ impl SyncApp {
                 let _ = core;
                 Task::none()
             }
+            Ask::Mail(a) => self.mail_answered(a, answer),
+            Ask::Google(a) => self.google_answered(a, answer),
         }
     }
 
@@ -763,20 +832,25 @@ impl SyncApp {
 
     /// The window came up: read everything (the page did on mount).
     fn on_show(&mut self) -> Task<Message> {
-        self.shown = true;
+        let was_shown = std::mem::replace(&mut self.shown, true);
         let mut tasks = vec![self.refresh(), self.ask(Cmd::FoldersList, Ask::Folders)];
         if self.pane == Pane::Machines {
             tasks.push(self.load_machines());
         }
+        // Mail and Google start fresh when the window comes up, not on a
+        // second call for the same window (`Started` and `window_opened`)
+        if !was_shown {
+            tasks.push(self.accounts_entered(None));
+        }
         Task::batch(tasks)
     }
 
-    fn go(&mut self, pane: Pane) -> Task<Message> {
-        self.pane = pane;
+    pub(crate) fn go(&mut self, pane: Pane) -> Task<Message> {
+        let was = std::mem::replace(&mut self.pane, pane);
         if pane == Pane::Machines && self.signed_in() && !self.machines_loaded {
             return self.load_machines();
         }
-        Task::none()
+        self.accounts_entered(Some(was))
     }
 
     fn shot_step(&self) -> Option<ShotStep> {
@@ -1008,13 +1082,23 @@ impl App for SyncApp {
                 Some(m) => Task::done(m),
                 None => Task::none(),
             },
+            // a step before the window is up waits for it: a sheet that
+            // slides in before the first frame stays off the edge
+            Message::Shot(step) if core.window.is_none() => Task::perform(
+                sync_core::rt::run(tokio_sleep(Duration::from_millis(250))), // ewe-lint: allow (a shot's wait, not a motion)
+                move |_| Message::Shot(step),
+            ),
             Message::Shot(step) => match step {
                 ShotStep::SyncNow => self.update(core, Message::SyncNow),
                 ShotStep::Toggle => self.update(
                     core,
                     Message::SetConf("sync.enabled", false, "Settings & apps"),
                 ),
+                ShotStep::Mail(s) => self.mail_shot(s),
+                ShotStep::Google(s) => self.google_shot(s),
             },
+            Message::Mail(m) => self.mail_update(m),
+            Message::Google(m) => self.google_update(m),
         }
     }
 
@@ -1049,16 +1133,22 @@ impl App for SyncApp {
     /// A second launch: its pane or folder; the runtime has raised (or opened) the window.
     fn activate(&mut self, _core: &Core, args: Args) -> Task<Message> {
         let l = Launch::parse(&args);
+        let was = self.pane;
         if let Some(p) = l.pane {
             self.pane = p;
         }
+        let accounts = if self.shown {
+            self.accounts_entered(Some(was))
+        } else {
+            Task::none()
+        };
         if l.add_folder.is_some() {
             self.pending_add = l.add_folder;
         }
         if self.pane == Pane::Machines && self.shown {
-            self.load_machines()
+            Task::batch([self.load_machines(), accounts])
         } else {
-            Task::none()
+            accounts
         }
     }
 

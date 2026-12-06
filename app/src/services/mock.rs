@@ -12,6 +12,12 @@
 //!   (the account is full); `conflicts=N` Projects has N conflicts
 //! - `offline=1`; `browser=error`; `machines=0`; `syncerror=<text>`
 //! - `slow=<command>` that command never answers (the loading states)
+//! - Mail and Google (phase 2c): `mail=out|many`, `mail_fail=smtp`,
+//!   `google=out` (no client file, not connected), `gmail=read` as
+//!   devmock.js had them; new here: `unseen=0|error` (the unread check),
+//!   `google=ready` (a valid client, not connected), `gclient=invalid` (a
+//!   file that isn't a Desktop client), `gmail=none`, `gmailstate=scope`,
+//!   `google_fail=1` (the consent fails)
 //!
 //! The data is the devmock's with the owner's own details replaced: no real
 //! address, server or host name is ever drawn in a shot.
@@ -80,6 +86,9 @@ pub struct Mock {
     sync: Value,
     folders: Value,
     machines: Value,
+    /// Mail's accounts and whether Google is connected (phase 2c)
+    mail: Vec<Value>,
+    google_in: bool,
 }
 
 fn iso(minutes_ago: i64) -> String {
@@ -212,12 +221,39 @@ impl Mock {
                 { "id": "0f1e2d3c4b5a6978", "name": "work-pc", "last_seen": iso(60 * 26), "ewe_version": "0.9.22", "apps_count": 6 }
             ])
         };
+        // ── Mail and Google (phase 2c) ──
+        let mail = match p.get("mail") {
+            Some("out") => Vec::new(),
+            many => {
+                let mut v = vec![
+                    mail_account("sam@example.net", "Sam", "imap.example.net", json!({})),
+                    mail_account(
+                        "nino@example.org",
+                        "",
+                        "imap.example.org",
+                        json!({ "smtp_port": 587, "smtp_security": "starttls" }),
+                    ),
+                ];
+                if many == Some("many") {
+                    v.push(mail_account(
+                        "work@acme.example",
+                        "Sam at Acme",
+                        "mail.acme.example",
+                        json!({ "keyring": false }),
+                    ));
+                }
+                v
+            }
+        };
+        let google_in = !matches!(p.get("google"), Some("out" | "ready"));
         Mock {
             params,
             cloud,
             sync,
             folders,
             machines,
+            mail,
+            google_in,
         }
     }
 
@@ -299,7 +335,116 @@ impl Mock {
                 json!({ "ok": true, "apps": 24, "folders": 2, "machine": "desk-pc" })
             }
             Cmd::MailStatus => json!({ "ok": true, "configured": true, "count": 2 }),
+            // ── Mail and Google (phase 2c) ──
+            Cmd::MailAccounts => json!({ "ok": true, "accounts": self.mail }),
+            Cmd::MailAutoconfig(email) => mail_autoconfig(email),
+            Cmd::MailLogin(l) => {
+                if p.is("mail_fail", "smtp") {
+                    return Some(Ok(json!({
+                        "ok": false, "error": "smtp-auth-failed",
+                        "message": format!("The outgoing server ({}) rejected the login: 535 Authentication credentials invalid", l.smtp_host)
+                    })));
+                }
+                let email = l.email.to_lowercase();
+                let rec = json!({
+                    "id": format!("imap:{email}"), "email": email, "name": l.name, "host": l.host,
+                    "port": l.port, "starttls": l.starttls, "user": l.user, "smtp_host": l.smtp_host,
+                    "smtp_port": l.smtp_port, "smtp_security": l.smtp_security.as_str(),
+                    "smtp_user": l.smtp_user, "keyring": true
+                });
+                match self.mail.iter_mut().find(|a| a["id"] == rec["id"]) {
+                    Some(a) => *a = rec,
+                    None => self.mail.push(rec),
+                }
+                json!({ "ok": true })
+            }
+            Cmd::MailLogout(id) => {
+                self.mail.retain(|a| a["id"] != json!(id));
+                json!({ "ok": true })
+            }
+            Cmd::MailUnseen => match p.get("unseen") {
+                Some("0") => json!({ "ok": true, "unread": 0, "list": [] }),
+                Some("error") => json!({
+                    "ok": false, "error": "imap-failed",
+                    "message": "imap.example.org didn’t answer: connection refused"
+                }),
+                _ => json!({ "ok": true, "unread": 2, "list": [
+                    { "id": "1", "account": "imap:sam@example.net", "from": "Nextcloud <no-reply@example.net>", "subject": "Your app password was used", "unread": true },
+                    { "id": "2", "account": "imap:sam@example.net", "from": "Arch <security@example.org>", "subject": "[arch-security] Advisory ASA-202609-1", "unread": true }
+                ]}),
+            },
+            Cmd::GoogleClientInfo => {
+                let path = "/home/sam/.config/ewe/oauth-client.json";
+                match (p.get("google"), p.get("gclient")) {
+                    (_, Some("invalid")) => json!({ "path": path, "exists": true, "valid": false }),
+                    (Some("out"), _) => json!({ "path": path, "exists": false, "valid": false }),
+                    _ => json!({ "path": path, "exists": true, "valid": true }),
+                }
+            }
+            Cmd::GoogleStatus => {
+                if p.is("google", "out") && !self.google_in {
+                    json!({ "ok": true, "configured": false, "signed_in": false })
+                } else {
+                    crate::google::mock_status(self.google_in, p.get("gmail"), p.get("gmailstate"))
+                }
+            }
+            Cmd::GoogleLogin => {
+                if p.is("google_fail", "1") {
+                    json!({
+                        "ok": false, "error": "consent-denied",
+                        "message": "The consent page was closed before you allowed access."
+                    })
+                } else {
+                    self.google_in = true;
+                    json!({ "ok": true })
+                }
+            }
+            Cmd::GoogleLogout => {
+                self.google_in = false;
+                json!({ "ok": true })
+            }
+            // the mock's profile has no picture
+            Cmd::GooglePicture(_) => json!({ "ok": false, "error": "no-picture" }),
         }))
+    }
+}
+
+/// devmock.js `mk`: an account with the smtp server beside its imap one.
+fn mail_account(email: &str, name: &str, host: &str, extra: Value) -> Value {
+    let mut a = json!({
+        "id": format!("imap:{email}"), "email": email, "name": name, "host": host, "port": 993,
+        "starttls": false, "user": email, "smtp_host": host.replace("imap.", "smtp."),
+        "smtp_port": 465, "smtp_security": "tls", "smtp_user": email, "keyring": true
+    });
+    if let (Some(a), Some(x)) = (a.as_object_mut(), extra.as_object()) {
+        a.extend(x.clone());
+    }
+    a
+}
+
+/// devmock.js `mail_autoconfig`: Gmail and iCloud from the built-in list,
+/// anything else guessed as imap./smtp. of the domain.
+fn mail_autoconfig(email: &str) -> Value {
+    let domain = email.rsplit_once('@').map(|(_, d)| d).unwrap_or("");
+    match domain {
+        "gmail.com" => json!({
+            "ok": true, "source": "builtin",
+            "imap": { "host": "imap.gmail.com", "port": 993, "security": "tls" },
+            "smtp": { "host": "smtp.gmail.com", "port": 465, "security": "tls" },
+            "user": "email", "note": "Gmail needs an app password, not your usual one. Connecting Google is easier."
+        }),
+        "icloud.com" => json!({
+            "ok": true, "source": "builtin",
+            "imap": { "host": "imap.mail.me.com", "port": 993, "security": "tls" },
+            "smtp": { "host": "smtp.mail.me.com", "port": 587, "security": "starttls" },
+            "user": "local", "note": "iCloud needs an app-specific password, made at appleid.apple.com."
+        }),
+        d => json!({
+            "ok": true, "source": "guess",
+            "imap": { "host": format!("imap.{d}"), "port": 993, "security": "tls" },
+            "smtp": { "host": format!("smtp.{d}"), "port": 465, "security": "tls" },
+            "user": "email", "note": ""
+        }),
     }
 }
 
