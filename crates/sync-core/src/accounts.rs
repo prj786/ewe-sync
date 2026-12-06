@@ -22,6 +22,8 @@ use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
+use zeroize::{Zeroize, Zeroizing};
+
 use crate::events::{Emit, Event};
 use crate::tools::{ewe_tool, home, run_tool};
 
@@ -155,14 +157,22 @@ pub async fn mail_login(
     starttls: Option<bool>,
     extra: Option<MailExtra>,
 ) -> Result<Value, String> {
-    let (args, stdin) = login_args(
+    // both passwords and the stdin built from them are zeroed when they go
+    let password = Zeroizing::new(password);
+    let mut extra = extra.unwrap_or_default();
+    let built = login_args(
         &host,
         port,
         &user,
         &password,
         starttls.unwrap_or(false),
-        &extra.unwrap_or_default(),
-    )?;
+        &extra,
+    );
+    if let Some(p) = extra.smtp_password.as_mut() {
+        p.zeroize();
+    }
+    let (args, stdin) = built?;
+    let stdin = Zeroizing::new(stdin);
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
     Ok(run_tool("ewe-mail", &argv, Some(stdin.as_bytes()), &[])
         .await?

@@ -9,11 +9,11 @@ use ewe::prelude::*;
 use ewe::theme::Text as TextClass;
 use ewe::widget::{
     AvatarSize, Dialog, Thresholds, alert_dialog, avatar, button, card, column, container, link,
-    list_row, meter, page, row, section_header, spinner, text, text_field, tooltip,
+    list_row, meter, row, section_header, spinner, text, text_field, tooltip,
 };
 
 use crate::account::{Msg, PROVIDERS};
-use crate::app::{Message, SyncApp};
+use crate::app::{Message, Pane, SyncApp};
 use crate::model::{self, Busy};
 use crate::style;
 use crate::view::machine::{Part, alert, danger_ghost, disabled_busy, kv_row, kv_text, well};
@@ -30,11 +30,11 @@ fn msg(m: Msg) -> Message {
     Message::Account(m)
 }
 
-pub fn view<'a>(app: &'a SyncApp, _width: f32) -> Element<'a, Message> {
-    let p = page().title(TITLE).description(DESC);
+pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
+    let p = style::page(width).title(TITLE).description(DESC);
     match app.cloud.as_ref().filter(|c| c.signed_in) {
-        Some(c) => signed_in(app, c, p),
-        None => signed_out(app, p),
+        Some(c) => signed_in(app, c, p, width),
+        None => signed_out(app, p, width),
     }
 }
 
@@ -42,6 +42,7 @@ fn signed_in<'a>(
     app: &'a SyncApp,
     c: &'a model::Cloud,
     mut p: ewe::widget::Page<'a, Message>,
+    width: f32,
 ) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
@@ -130,11 +131,10 @@ fn signed_in<'a>(
     p.push(style::group(
         "This computer",
         well(vec![Part::Row(
-            list_row("Sign out of this computer")
+            style::row("Sign out of this computer", width)
                 .description(
                     "Syncing stops here. Your files and settings stay on this computer and in your account.",
                 )
-                .wrap(true)
                 .trailing(out)
                 .into(),
         )]),
@@ -146,7 +146,11 @@ fn signed_in<'a>(
     .into()
 }
 
-fn signed_out<'a>(app: &'a SyncApp, mut p: ewe::widget::Page<'a, Message>) -> Element<'a, Message> {
+fn signed_out<'a>(
+    app: &'a SyncApp,
+    mut p: ewe::widget::Page<'a, Message>,
+    width: f32,
+) -> Element<'a, Message> {
     let s = ewe::theme::tokens().size;
     let sm = ControlSize::Sm;
     let mut first = true;
@@ -210,9 +214,8 @@ fn signed_out<'a>(app: &'a SyncApp, mut p: ewe::widget::Page<'a, Message>) -> El
 
     let providers = PROVIDERS.iter().map(|(name, url, note, glyph)| {
         Part::Row(
-            list_row(*name)
+            style::row(*name, width)
                 .description(*note)
-                .wrap(true)
                 .tile(glyph)
                 .trailing(icon("external-link").class(TextClass::Secondary))
                 .on_press(msg(Msg::Provider(url)))
@@ -301,7 +304,9 @@ fn sign_in_card<'a>(app: &'a SyncApp) -> Element<'a, Message> {
         .vertical_spacing(s.space_s);
     let form = column![fields, actions].spacing(s.space_s + s.space_xs);
 
+    // `.ewe-appwin__pane .ewe-card`: surface-overlay, as Overview's cards
     let mut c = card()
+        .in_pane(true)
         .accent_icon("cloud")
         .title("Sign in to your Nextcloud")
         .description(
@@ -343,7 +348,7 @@ fn sign_in_card<'a>(app: &'a SyncApp) -> Element<'a, Message> {
 
 /// "Sign out of …?" — everything stops syncing here; nothing is deleted.
 pub fn dialog<'a>(app: &'a SyncApp) -> Option<Dialog<'a, Message>> {
-    if !app.account.confirm_sign_out {
+    if app.pane != Pane::Account || !app.account.confirm_sign_out {
         return None;
     }
     let host = app

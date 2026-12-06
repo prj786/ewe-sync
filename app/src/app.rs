@@ -176,6 +176,9 @@ pub fn scene(name: &str) -> Option<(Pane, &'static str, Option<ShotStep>)> {
             "",
             Some(ShotStep::Folders(FolderShot::AddFolder)),
         ),
+        // phase 3: another ewe Sync keeps the folders, this window reads
+        "folders-passive" => (Pane::Folders, "passive=1", None),
+        "overview-passive" => (Pane::Overview, "passive=1", None),
         // ── Mail and Google (phase 2c) ──
         "mail" => (Pane::Mail, "", None),
         "mail-empty" => (Pane::Mail, "mail=out", None),
@@ -566,6 +569,12 @@ impl SyncApp {
         )
     }
 
+    /// Another ewe Sync keeps the folders (`Backend::passive`): this window
+    /// reads them; what would change or run them is off and refused.
+    pub fn passive(&self) -> bool {
+        self.backend.as_ref().is_some_and(Backend::passive)
+    }
+
     pub fn signed_in(&self) -> bool {
         self.cloud.as_ref().is_some_and(|c| c.signed_in)
     }
@@ -716,7 +725,6 @@ impl SyncApp {
                         ) =>
                     {
                         // the decision (whose settings to keep) lives on Settings & apps
-                        self.pane = Pane::Machine;
                         let msg = if r["error"] == "remote-exists" {
                             "Your account already has settings. Choose which ones this computer keeps."
                         } else if r["remote_is_this_machine"].as_bool() == Some(true) {
@@ -725,6 +733,8 @@ impl SyncApp {
                             "Two computers changed your settings. Choose which ones to keep."
                         };
                         self.toast(msg, model::Tone::Warning);
+                        let enter = self.go(Pane::Machine);
+                        return Task::batch([enter, self.refresh()]);
                     }
                     Ok(r) => {
                         let m = r["message"]
@@ -896,11 +906,12 @@ impl SyncApp {
                             Some("remote-newer" | "remote-exists")
                         ) =>
                     {
-                        self.pane = Pane::Machine;
                         self.toast(
                             "Your account already has settings. Choose which ones this computer keeps.",
                             model::Tone::Warning,
                         );
+                        let enter = self.go(Pane::Machine);
+                        return Task::batch([enter, self.refresh()]);
                     }
                     Ok(r) => {
                         let m = r["message"]
@@ -1005,8 +1016,16 @@ impl SyncApp {
         Task::batch(tasks)
     }
 
+    /// Every change of pane goes through here (the rail, Ctrl+1 … 7, a second
+    /// launch's `--pane`, the conflict notification, an answer that leads
+    /// elsewhere): the pane left lets go of what it held for the moment
+    /// ([`Self::leave`]), the pane come up reads what it shows (the page's
+    /// `onMount`).
     pub(crate) fn go(&mut self, pane: Pane) -> Task<Message> {
         let was = std::mem::replace(&mut self.pane, pane);
+        if was != pane {
+            self.leave(was);
+        }
         if pane == Pane::Machine {
             return self.machine_enter();
         }
@@ -1017,6 +1036,37 @@ impl SyncApp {
             return self.load_machines();
         }
         self.accounts_entered(Some(was))
+    }
+
+    /// The pane `was` went off screen (another pane came up, or the window
+    /// closed): what its page held for the moment — a sheet, a dialog, a
+    /// menu, a password half typed, Details opened — goes with it, as the
+    /// page's component did when it unmounted (0.18 kept nothing of a pane it
+    /// left). What is under way (a save, a sign-in) runs on and its answer
+    /// still lands.
+    pub(crate) fn leave(&mut self, was: Pane) {
+        match was {
+            Pane::Folders => crate::folders::leave(self),
+            Pane::Machine => self.machine = crate::machine::Machine::default(),
+            Pane::Account => self.account_leave(),
+            Pane::Mail => self.mail_leave(),
+            // Google clears its error when it comes up (`google_enter`)
+            Pane::Google | Pane::Overview | Pane::Machines => {}
+        }
+    }
+
+    /// Bring `pane` up from outside the window (a second launch, the
+    /// conflict notification): through [`Self::go`] while the window is up;
+    /// else only chosen, and the window's `on_show` reads it.
+    fn show_pane(&mut self, pane: Pane) -> Task<Message> {
+        if self.shown {
+            return self.go(pane);
+        }
+        let was = std::mem::replace(&mut self.pane, pane);
+        if was != pane {
+            self.leave(was);
+        }
+        Task::none()
     }
 
     fn shot_step(&self) -> Option<ShotStep> {
@@ -1099,6 +1149,7 @@ impl App for SyncApp {
                     eprintln!(
                         "ewe-sync-next: ewe Sync is already running (pid {pid}); this one reads, its folder runner stays off"
                     );
+                    svc.stay_passive();
                 } else if !svc.start() {
                     eprintln!(
                         "ewe-sync-next: another process runs the folders; this one reads, its runner stays off"
@@ -1155,20 +1206,25 @@ impl App for SyncApp {
                 }
                 // the conflict notification's "Choose which to keep"
                 "show" => {
-                    if let Some(p) = ev.payload["pane"].as_str().and_then(Pane::from_id) {
-                        self.pane = p;
-                    }
-                    let folders = if self.pane == Pane::Folders && self.shown {
-                        crate::folders::shown(self)
-                    } else {
-                        Task::none()
-                    };
-                    Task::batch([core.open_main_window(), folders])
+                    let pane = ev.payload["pane"]
+                        .as_str()
+                        .and_then(Pane::from_id)
+                        .unwrap_or(self.pane);
+                    let enter = self.show_pane(pane);
+                    Task::batch([core.open_main_window(), enter])
                 }
                 _ => Task::none(),
             },
             Message::Avatar(h) => {
                 self.avatar = h;
+                Task::none()
+            }
+            // another ewe Sync keeps the folders: Sync now, Try again, Bring
+            // everything back and Start syncing would run or write them
+            Message::SyncNow | Message::Retry(..) | Message::BringBack | Message::StartSyncing
+                if self.passive() =>
+            {
+                self.toast(sync_core::folders::PASSIVE, model::Tone::Warning);
                 Task::none()
             }
             Message::SyncNow => {
@@ -1208,7 +1264,9 @@ impl App for SyncApp {
                 Task::none()
             }
             Message::StartSyncing => {
-                if self.busy != Busy::Idle {
+                // the list is read first: pairs built from none would drop
+                // every folder the account has
+                if self.busy != Busy::Idle || self.folders.is_none() {
                     return Task::none();
                 }
                 self.busy = Busy::Folders;
@@ -1311,29 +1369,17 @@ impl App for SyncApp {
     /// A second launch: its pane or folder; the runtime has raised (or opened) the window.
     fn activate(&mut self, _core: &Core, args: Args) -> Task<Message> {
         let l = Launch::parse(&args);
-        let was = self.pane;
-        if let Some(p) = l.pane {
-            self.pane = p;
-        }
-        let accounts = if self.shown {
-            self.accounts_entered(Some(was))
-        } else {
-            Task::none()
-        };
         if l.add_folder.is_some() {
             self.pending_add = l.add_folder;
         }
-        if self.pane == Pane::Machine && self.shown {
-            return self.machine_enter();
+        let pane = l.pane.unwrap_or(self.pane);
+        let reload = self.shown && pane == Pane::Machines && self.machines_loaded;
+        let enter = self.show_pane(pane);
+        if reload {
+            // back in front: Computers reads the list again
+            return Task::batch([enter, self.load_machines()]);
         }
-        if self.pane == Pane::Folders && self.shown {
-            return crate::folders::shown(self);
-        }
-        if self.pane == Pane::Machines && self.shown {
-            Task::batch([self.load_machines(), accounts])
-        } else {
-            accounts
-        }
+        enter
     }
 
     fn window_opened(&mut self, _core: &Core, _window: &Window) -> Task<Message> {
@@ -1349,8 +1395,13 @@ impl App for SyncApp {
         if core.windows.is_empty() {
             // the window is gone, the process stays (the bar, the folders):
             // nothing to read until it comes back, and the heap the window
-            // used goes back to the system
+            // used goes back to the system. The next window starts as a new
+            // page did (0.18 built a new web view): on Overview, no sheet,
+            // dialog or half-typed form of the last one, no toasts.
             self.shown = false;
+            let was = std::mem::replace(&mut self.pane, Pane::Overview);
+            self.leave(was);
+            self.toasts = Toasts::new().with_limit(1);
             crate::services::trim::later();
         }
         Task::none()

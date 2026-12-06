@@ -7,25 +7,19 @@
 //! over the window by `view::window`. Words verbatim.
 
 use ewe::iced::Pixels;
-use ewe::iced::widget::{
-    Column, Row, button as iced_button, column, container, row, scrollable, text,
-};
+use ewe::iced::widget::{Column, Row, column, container, row, scrollable, text};
 use ewe::prelude::*;
-use ewe::theme::{Button as BtnClass, Container, Text as TextClass};
+use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
     Dialog, Menu, MenuAt, Placement, Sheet, alert_dialog, badge, button, ellipsis, empty_state,
-    icon_button, inline_alert, list, list_row, menu, menu_at, menu_item, page,
+    icon_button, inline_alert, list, menu, menu_at, menu_item,
 };
 
 use crate::app::{Message, Pane, SyncApp};
 use crate::folders::{self as f, Keep, MenuFor, Msg};
 use crate::model::{self, AppFolder, Busy, PairItem};
 use crate::style;
-use crate::view::layout::{auto_grid, trail_wrap};
-
-/// Below this window width the page's rows let their trail drop under the
-/// text (`@media (max-width: 480px)`).
-pub const NARROW: f32 = 480.0;
+use crate::view::layout::auto_grid;
 
 fn ui(m: Msg) -> Message {
     Message::Folders(m)
@@ -34,8 +28,8 @@ fn ui(m: Msg) -> Message {
 pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     let s = ewe::theme::tokens().size;
     let st = &app.folders_page;
-    let busy = app.busy != Busy::Idle;
-    let mut p = page()
+    let busy = app.busy != Busy::Idle || app.passive();
+    let mut p = style::page(width)
         .title("Folders")
         .description("Folders on this computer, kept in your account.");
     if !app.signed_in() {
@@ -63,7 +57,6 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
             .icon("folder-plus")
             .on_press_maybe((!busy).then_some(ui(Msg::StartAdd))),
     );
-    let narrow = width < NARROW;
     let now = model::now();
     let items = f::items(app);
     let app_folders: &[AppFolder] = app
@@ -74,6 +67,14 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     let count = items.len() + app_folders.len();
 
     let mut first = true;
+    if app.passive() {
+        p = p.push(
+            inline_alert(Tone::Info, "Another ewe Sync keeps these folders").description(
+                "It is already running on this computer. Add, change and sync folders there; this window only shows them.",
+            ),
+        );
+        first = false;
+    }
     if !app_folders.is_empty() {
         let n = app_folders.len();
         let title = if n == 1 {
@@ -120,11 +121,11 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
         );
     }
     for it in items {
-        rows.push(pair_item(app, it, narrow, now));
+        rows.push(pair_item(app, it, width, now));
     }
     let running = app.folders.as_ref().is_some_and(|x| x.app.running);
     for af in app_folders {
-        rows.push(app_item(af, running, narrow));
+        rows.push(app_item(af, running, width));
     }
     let title = if count > 0 {
         format!("Your folders · {count}")
@@ -172,69 +173,32 @@ fn menu_trigger<'a>(of: MenuFor, name: &str) -> Element<'a, Message> {
     .into()
 }
 
-/// A row of the list: its tile, name and line, then `trail` — beside the text,
-/// or under it in a narrow window.
+/// A row of the list: its tile, name and line, then `trail` — beside the
+/// text, or under it below 480px when the text would get narrower than
+/// 6 × control-md (`style::row`, `.page .ewe-row { flex-wrap: wrap }`).
 fn folder_row<'a>(
     title: String,
     line: String,
     tile: &'a str,
     selected: bool,
     trail: Vec<Element<'a, Message>>,
-    narrow: bool,
+    width: f32,
 ) -> Element<'a, Message> {
-    let t = ewe::theme::tokens();
-    let s = &t.size;
-    if !narrow {
-        let mut r = list_row(title)
-            .wrap(true)
-            .description(line)
-            .tile(tile)
-            .selected(selected);
-        for e in trail {
-            r = r.trailing(e);
-        }
-        return r.into();
+    let mut r = style::row(title, width)
+        .description(line)
+        .tile(tile)
+        .selected(selected);
+    for e in trail {
+        r = r.trailing(e);
     }
-    // `.page .ewe-row { flex-wrap: wrap }`: the tile and the text keep at
-    // least 6 × control-md for the text, else the trail drops under them
-    let gap = s.space_s + s.space_xs;
-    let lead = container(icon(tile).class(if selected {
-        TextClass::Accent
-    } else {
-        TextClass::Primary
-    }))
-    .center(s.control_lg)
-    .class(Container::Tile { accent: selected });
-    let texts = column![
-        styled(Type::Body, title)
-            .class(TextClass::Primary)
-            .width(Length::Fill),
-        styled(Type::Caption, line)
-            .class(TextClass::Muted)
-            .width(Length::Fill),
-    ]
-    .width(Length::Fill);
-    let main = row![lead, texts].spacing(gap).align_y(Alignment::Center);
-    let trail = Row::with_children(trail)
-        .spacing(s.space_s)
-        .align_y(Alignment::Center);
-    let body = trail_wrap(main, trail, s.control_lg + gap + 6.0 * s.control_md, gap);
-    iced_button(container(body).width(Length::Fill))
-        .padding(Padding::from([s.space_xs, s.space_s]))
-        .width(Length::Fill)
-        .class(if selected {
-            BtnClass::Row { selected: true }
-        } else {
-            BtnClass::Plain
-        })
-        .into()
+    r.into()
 }
 
 /// A folder ewe Sync keeps, and what it needs under it.
 fn pair_item<'a>(
     app: &'a SyncApp,
     it: &'a PairItem,
-    narrow: bool,
+    width: f32,
     now: jiff::Timestamp,
 ) -> Element<'a, Message> {
     let mode = it.pair.as_ref().map(|p| p.mode.as_str()).unwrap_or("");
@@ -258,7 +222,7 @@ fn pair_item<'a>(
             badge(word).tone(tone).into(),
             menu_trigger(MenuFor::Pair(it.key.clone()), &it.name),
         ],
-        narrow,
+        width,
     );
     match attachment(app, it, now) {
         Some(a) => column![r, a].into(),
@@ -267,7 +231,7 @@ fn pair_item<'a>(
 }
 
 /// A folder the Nextcloud app syncs.
-fn app_item<'a>(af: &'a AppFolder, running: bool, narrow: bool) -> Element<'a, Message> {
+fn app_item<'a>(af: &'a AppFolder, running: bool, width: f32) -> Element<'a, Message> {
     let word = if af.paused {
         "Paused"
     } else if running {
@@ -292,7 +256,7 @@ fn app_item<'a>(af: &'a AppFolder, running: bool, narrow: bool) -> Element<'a, M
             badge(word).into(),
             menu_trigger(MenuFor::App(af.local.clone()), &af.name),
         ],
-        narrow,
+        width,
     )
 }
 
@@ -306,14 +270,15 @@ fn attachment<'a>(
     let t = ewe::theme::tokens();
     let s = &t.size;
     let st = &app.folders_page;
-    let busy = app.busy != Busy::Idle;
+    let busy = app.busy != Busy::Idle || app.passive();
     let sm = ControlSize::Sm;
     let key = &it.key;
     let alert = if !it.conflicts.is_empty() {
         let keep = |path: &str, first: bool| -> Vec<Element<'a, Message>> {
-            let mut mine = button("Keep this computer’s")
-                .size(sm)
-                .on_press(ui(Msg::Resolve(key.clone(), path.to_string(), Keep::Mine)));
+            let mut mine = button("Keep this computer’s").size(sm).on_press_maybe(
+                (!app.passive())
+                    .then(|| ui(Msg::Resolve(key.clone(), path.to_string(), Keep::Mine))),
+            );
             if first {
                 mine = mine.id(f::attach_id(key));
             }
@@ -321,11 +286,10 @@ fn attachment<'a>(
                 mine.into(),
                 button("Keep the account’s")
                     .size(sm)
-                    .on_press(ui(Msg::Resolve(
-                        key.clone(),
-                        path.to_string(),
-                        Keep::Theirs,
-                    )))
+                    .on_press_maybe(
+                        (!app.passive())
+                            .then(|| ui(Msg::Resolve(key.clone(), path.to_string(), Keep::Theirs))),
+                    )
                     .into(),
             ]
         };
@@ -488,7 +452,7 @@ fn account_folder(app: &SyncApp) -> Option<(String, String)> {
 fn suggested<'a>(app: &'a SyncApp, account: Option<(String, String)>) -> Element<'a, Message> {
     let s = ewe::theme::tokens().size;
     let st = &app.folders_page;
-    let busy = app.busy != Busy::Idle;
+    let busy = app.busy != Busy::Idle || app.passive();
     let mut cards: Vec<Element<'a, Message>> = st
         .suggestions
         .iter()
@@ -577,7 +541,7 @@ fn card<'a>(
 /// A folder's ⋯ menu.
 fn pair_menu<'a>(app: &'a SyncApp, key: &str) -> Option<Menu<'a, Message>> {
     let it = f::items(app).iter().find(|it| it.key == key)?;
-    let busy = app.busy != Busy::Idle;
+    let busy = app.busy != Busy::Idle || app.passive();
     let k = it.key.clone();
     let pause = if it.paused {
         menu_item("Resume on this computer").icon("play")
@@ -624,7 +588,7 @@ fn app_menu<'a>(app: &'a SyncApp, local: &str) -> Option<Menu<'a, Message>> {
         .folders
         .iter()
         .find(|a| a.local == local)?;
-    let busy = app.busy != Busy::Idle;
+    let busy = app.busy != Busy::Idle || app.passive();
     Some(
         menu()
             .item(

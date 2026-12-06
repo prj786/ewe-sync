@@ -6,15 +6,15 @@ use ewe::iced::{Pixels, font::Weight};
 use ewe::prelude::*;
 use ewe::theme::{Button as BtnClass, Text as TextClass};
 use ewe::widget::{
-    Density, Dialog, MenuAt, Sheet, alert_dialog, badge, button, empty_state, icon_button,
-    inline_alert, list, menu, menu_at, menu_button, menu_item, page, select, sheet, spinner,
+    Density, Dialog, MenuAt, Placement, Sheet, alert_dialog, badge, button, empty_state,
+    icon_button, inline_alert, list, menu, menu_at, menu_button, menu_item, select, sheet, spinner,
     text_field,
 };
 
 use crate::app::{Message, Pane, SyncApp};
 use crate::mail::{EMAIL_FIELD, Form, MailAccount, Msg, PASSWORD_FIELD, Security};
 use crate::style;
-use crate::view::accounts::{self, line};
+use crate::view::accounts;
 
 fn mail(m: Msg) -> Message {
     Message::Mail(m)
@@ -26,7 +26,6 @@ pub fn menu_id(account: &str) -> Id {
 }
 
 pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
-    let narrow = accounts::narrow(width);
     let m = &app.mail;
     let sm = ControlSize::Sm;
     let add = || {
@@ -35,14 +34,14 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
             .size(sm)
             .on_press(mail(Msg::Add))
     };
-    let mut p = page().title("Mail").description(
+    let mut p = style::page(width).title("Mail").description(
         "Any mailbox: the inbox your Nextcloud provider gives you, one you host, or a work account. Add as many as you like.",
     );
 
     let known = m.accounts.as_deref();
     let has = known.is_some_and(|a| !a.is_empty());
     let body: Element<'a, Message> = match known {
-        None => list([line("Looking…").tile("mail").narrow(narrow).into()]),
+        None => list([style::row("Looking…", width).tile("mail").into()]),
         Some([]) => list([empty_state("mail", "No mail account")
             .description(
                 "Add the inbox your Nextcloud provider gives you, or any other mail server.",
@@ -50,7 +49,7 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
             .compact()
             .action(add())
             .into()]),
-        Some(all) => style::well(all.iter().map(|a| account_row(a, m.working, narrow))),
+        Some(all) => style::well(all.iter().map(|a| account_row(a, m.working, width))),
     };
     p = p.push(accounts::group(
         "Mail accounts",
@@ -60,7 +59,7 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     ));
 
     if has {
-        p = p.push(unread(app, narrow));
+        p = p.push(unread(app, width));
     }
     p = p.push(style::note(
         "The unread count of every account shows in Quick settings, and ewe Mail reads and sends from them. Whether new mail also notifies you is the bell on the Inbox page in Quick settings.",
@@ -72,21 +71,25 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
         .as_ref()
         .and_then(|id| m.account(id))
         .map(|a| (MenuAt::Widget(menu_id(&a.id)), account_menu(a, m.working)));
-    menu_at(p, held).on_close(mail(Msg::MenuClosed)).into()
+    menu_at(p, held)
+        .on_close(mail(Msg::MenuClosed))
+        .placement(Placement::BelowEnd)
+        .into()
 }
 
-fn account_row<'a>(a: &MailAccount, working: bool, narrow: bool) -> Element<'a, Message> {
-    let mut r = line(a.label().to_string())
+fn account_row<'a>(a: &MailAccount, working: bool, width: f32) -> Element<'a, Message> {
+    let mut r = style::row(a.label().to_string(), width)
         .tile("mail")
-        .description(a.sub())
-        .narrow(narrow);
+        .description(a.sub());
     if !a.keyring {
         r = r.trailing(badge("Password missing").tone(Tone::Warning));
     }
+    // the menu end-aligned under its ⋯, over the row (Menu.svelte's place)
     let more = menu_button(
         icon_button("ellipsis", format!("{} actions", a.label())).size(ControlSize::Sm),
         account_menu(a, working),
-    );
+    )
+    .placement(Placement::BelowEnd);
     r.trailing(container(more).id(menu_id(&a.id))).into()
 }
 
@@ -110,7 +113,7 @@ fn account_menu<'a>(a: &MailAccount, working: bool) -> ewe::widget::Menu<'a, Mes
 }
 
 /// "Unread": the check, then what it found.
-fn unread<'a>(app: &'a SyncApp, narrow: bool) -> Element<'a, Message> {
+fn unread<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     let m = &app.mail;
     let sm = ControlSize::Sm;
     let body: Element<'a, Message> = match &m.unseen {
@@ -128,10 +131,9 @@ fn unread<'a>(app: &'a SyncApp, narrow: bool) -> Element<'a, Message> {
                         .filter(|s| !s.is_empty())
                         .unwrap_or("(no subject)")
                         .to_string();
-                    line(subject)
+                    style::row(subject, width)
                         .description(it["from"].as_str().unwrap_or("").to_string())
                         .density(Density::Dense)
-                        .narrow(narrow)
                         .into()
                 }))
             }
@@ -156,10 +158,9 @@ fn unread<'a>(app: &'a SyncApp, narrow: bool) -> Element<'a, Message> {
             } else {
                 button("Check mail").size(sm).on_press(mail(Msg::Check))
             };
-            list([line("Check that your accounts answer")
+            list([style::row("Check that your accounts answer", width)
                 .description("Counts the unread mail in every account.")
                 .trailing(check)
-                .narrow(narrow)
                 .into()])
         }
     };

@@ -20,7 +20,7 @@
 //! The shell is poked on every change and once per poll regardless, so a
 //! restarted shell gets the state back within 2 minutes.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -46,6 +46,8 @@ pub struct Bar {
     folders: Mutex<Folders>,
     busy: AtomicUsize,
     last: Mutex<Option<(String, String)>>,
+    /// another process feeds the bar: this one never tells the shell
+    muted: AtomicBool,
 }
 
 /// Held while Sync now / Bring everything back run: the glyph spins.
@@ -67,7 +69,18 @@ impl Bar {
             folders: Mutex::new(Folders::default()),
             busy: AtomicUsize::new(0),
             last: Mutex::new(None),
+            muted: AtomicBool::new(false),
         })
+    }
+
+    /// Another process feeds the glyph (it keeps the folders, it knows what
+    /// they do): this one's verdicts never reach the shell, whatever asks.
+    pub fn mute(&self) {
+        self.muted.store(true, Ordering::SeqCst);
+    }
+
+    pub fn muted(&self) -> bool {
+        self.muted.load(Ordering::SeqCst)
     }
 
     /// The poll, for the app's lifetime.
@@ -167,6 +180,9 @@ impl Bar {
 
     /// Tell the shell; `force` repeats an unchanged state (the poll).
     async fn push(&self, force: bool) {
+        if self.muted() {
+            return;
+        }
         let now = self.state().await;
         let mut last = self.last.lock().await;
         if !force && last.as_ref() == Some(&now) {
@@ -313,5 +329,23 @@ mod tests {
         assert_eq!(b.state().await, ("offline".into(), "ewe Sync — me".into()));
         *b.cloud.lock().await = json!({"signed_in": false});
         assert_eq!(b.state().await.1, "ewe Sync — not signed in");
+    }
+
+    /// A process that does not keep the folders never tells the shell: the
+    /// keeping one's glyph stays (the review's two feeds).
+    #[tokio::test]
+    async fn a_muted_bar_says_nothing() {
+        let b = Bar::new();
+        b.push(true).await;
+        assert!(b.last.lock().await.is_some(), "a bar that speaks remembers");
+        let m = Bar::new();
+        m.mute();
+        *m.cloud.lock().await = json!({"signed_in": true, "user": "me"});
+        m.note_cloud(&json!({"signed_in": true, "user": "me"}))
+            .await;
+        let _busy = m.busy();
+        m.push(true).await;
+        assert!(m.muted());
+        assert!(m.last.lock().await.is_none(), "nothing reached the shell");
     }
 }

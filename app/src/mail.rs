@@ -53,6 +53,13 @@ impl Secret {
     }
 }
 
+/// Its bytes are zeroed when it goes (the sheet closes, a clone is dropped).
+impl Drop for Secret {
+    fn drop(&mut self) {
+        crate::services::backend::forget(&mut self.0);
+    }
+}
+
 impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(if self.0.is_empty() {
@@ -458,6 +465,15 @@ impl SyncApp {
             Pane::Google => self.google_enter(),
             _ => Task::none(),
         }
+    }
+
+    /// The pane went off screen (`SyncApp::leave`): the sheet (and the
+    /// password typed into it), the dialog and a held menu go now, not when
+    /// the pane comes back.
+    pub(crate) fn mail_leave(&mut self) {
+        self.mail.form = None;
+        self.mail.confirm = None;
+        self.mail.menu = None;
     }
 
     /// The Mail pane came up (the page's mount): a fresh sheet and check,

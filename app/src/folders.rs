@@ -454,6 +454,30 @@ pub fn shown(app: &mut SyncApp) -> Task<Message> {
     Task::batch(tasks)
 }
 
+/// The pane went off screen (`SyncApp::leave`): the sheet, the questions,
+/// the menu, Details and Show all go, as Folders.svelte's state did when it
+/// unmounted. The suggestions and their sizes stay (they are read again when
+/// the pane comes back); a takeover under way keeps its button's words.
+pub fn leave(app: &mut SyncApp) {
+    let st = &mut app.folders_page;
+    st.editing = None;
+    st.form_error.clear();
+    st.confirm_remove = None;
+    st.confirm_takeover = false;
+    st.details.clear();
+    st.all_files.clear();
+    st.menu = None;
+}
+
+/// Two spellings of one folder: `~` expanded, `.`, doubled and trailing
+/// slashes gone. Lexical only — the UI thread does no I/O, so a folder
+/// reached through a symbolic link still reads as another one (the back
+/// end's layout check refuses the overlap when it is saved).
+pub fn same_folder(a: &str, b: &str) -> bool {
+    let norm = |p: &str| -> PathBuf { sync_core::folders::expand_local(p).components().collect() };
+    norm(a) == norm(b)
+}
+
 /// `ewe-sync --add-folder <path>`: the sheet, filled in — once the list is
 /// known (a folder already in the account says so instead).
 pub fn take_pending(app: &mut SyncApp) -> Task<Message> {
@@ -465,7 +489,10 @@ pub fn take_pending(app: &mut SyncApp) -> Task<Message> {
     };
     let local = tilde_path(&p);
     let name = last_segment(&local);
-    if items(app).iter().any(|it| it.local_effective == p) {
+    if items(app)
+        .iter()
+        .any(|it| same_folder(&it.local_effective, &p))
+    {
         app.say(
             format!("**{name}** is already in your account"),
             Say::Info,
@@ -526,6 +553,26 @@ fn busy(app: &SyncApp) -> bool {
     app.busy != Busy::Idle
 }
 
+/// What changes the folders or runs them: refused (and said) while another
+/// ewe Sync keeps them — the view has these off already; a key or a scene
+/// still lands here.
+fn writes(msg: &Msg) -> bool {
+    matches!(
+        msg,
+        Msg::StartAdd
+            | Msg::SyncNow(..)
+            | Msg::Pause(_)
+            | Msg::Change(_)
+            | Msg::AskStop(_)
+            | Msg::Stop
+            | Msg::Resolve(..)
+            | Msg::AskTakeover
+            | Msg::Takeover
+            | Msg::QuickAdd(_)
+            | Msg::Form(Field::Save)
+    )
+}
+
 fn open_sheet(
     app: &mut SyncApp,
     key: Option<String>,
@@ -551,7 +598,9 @@ fn save_pairs(
     done: String,
     from_sheet: bool,
 ) -> Task<Message> {
-    if busy(app) {
+    // the list is the whole list: built from one not read yet, it would
+    // drop every folder the account has (`[] + new`)
+    if busy(app) || app.folders.is_none() {
         return Task::none();
     }
     app.busy = Busy::Folders;
@@ -572,6 +621,10 @@ fn go_remote(app: &mut SyncApp, path: String) -> Task<Message> {
 
 pub fn update(app: &mut SyncApp, core: &Core, msg: Msg) -> Task<Message> {
     let _ = core;
+    if app.passive() && writes(&msg) {
+        app.say(sync_core::folders::PASSIVE, Say::Warning, None);
+        return Task::none();
+    }
     match msg {
         Msg::Answer(ask, answer) => answered(app, ask, answer),
         Msg::StartAdd => {
@@ -1279,6 +1332,16 @@ pub fn kind_icon(kind: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_is_the_same_however_it_is_spelled() {
+        assert!(same_folder("/home/sam/Work", "/home/sam/Work/"));
+        assert!(same_folder("/home/sam//Work/./", "/home/sam/Work"));
+        let home = sync_core::tools::home().join("Work");
+        assert!(same_folder("~/Work", &home.display().to_string()));
+        assert!(!same_folder("/home/sam/Work", "/home/sam/Work2"));
+        assert!(!same_folder("/home/sam/Work", "/home/sam"));
+    }
 
     #[test]
     fn home_paths_read_with_a_tilde() {

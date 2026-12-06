@@ -266,9 +266,29 @@ impl Mock {
     }
 
     /// The answer to `cmd`, or None when `slow=<its name>` (it never answers).
+    /// `passive=1`: another ewe Sync keeps the folders (the window reads).
+    pub fn passive(&self) -> bool {
+        self.params.is("passive", "1")
+    }
+
     pub fn answer(&mut self, cmd: &Cmd) -> Option<Answer> {
         if self.params.get("slow") == Some(cmd.name()) {
             return None;
+        }
+        if self.passive()
+            && matches!(
+                cmd,
+                Cmd::FoldersSet(_)
+                    | Cmd::FoldersRun(_)
+                    | Cmd::FoldersPause(..)
+                    | Cmd::FoldersResolve(..)
+                    | Cmd::FoldersTakeover
+                    | Cmd::SyncEverything
+                    | Cmd::RestoreEverything
+            )
+        {
+            // what the live back end answers (sync_core::folders::PASSIVE)
+            return Some(Err(sync_core::folders::PASSIVE.to_string()));
         }
         if let Some(v) = self.account_answer(cmd) {
             return Some(Ok(v));

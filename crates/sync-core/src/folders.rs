@@ -17,6 +17,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -537,9 +538,18 @@ fn sync_bookmarks(want: &[PathBuf], ours: &[String]) -> Vec<String> {
 
 // ── the runner ──────────────────────────────────────────────────────────────
 
+/// What a process that does not keep the folders answers when asked to
+/// change or run them ([`Runner::set_passive`]).
+pub const PASSIVE: &str =
+    "Another ewe Sync on this computer keeps your folders. Make changes there.";
+
 pub struct Runner {
     /// where `folders-status` (and the conflict notification's "show") go
     emit: Emit,
+    /// another process keeps the folders (it holds the runner lock, or it is
+    /// the installed ewe Sync): this one only reads — no triggers, no runs,
+    /// no writes of the list, the state file, the public file or bookmarks
+    passive: AtomicBool,
     /// the bar's glyph hears every change of state (there may be no window)
     bar: Option<Arc<Bar>>,
     run_lock: Mutex<()>,
@@ -556,10 +566,20 @@ pub struct Runner {
 
 impl Runner {
     pub fn new(emit: Emit, bar: Option<Arc<Bar>>) -> Arc<Self> {
-        let f = load_state();
+        Self::with_state(emit, bar, load_state())
+    }
+
+    /// A runner with no state file read (tests: never the person's).
+    #[cfg(test)]
+    pub(crate) fn blank() -> Arc<Self> {
+        Self::with_state(crate::events::noop(), None, StateFile::default())
+    }
+
+    fn with_state(emit: Emit, bar: Option<Arc<Bar>>, f: StateFile) -> Arc<Self> {
         Arc::new(Self {
             emit,
             bar,
+            passive: AtomicBool::new(false),
             run_lock: Mutex::new(()),
             state: Mutex::new(f.pairs),
             extra: Mutex::new((f.bookmarks, f.takeover)),
@@ -573,7 +593,30 @@ impl Runner {
         })
     }
 
+    /// Another process keeps the folders: from now on this runner only reads
+    /// (`reload` reads the list and that process's state file; everything
+    /// that would run the engine or write anything refuses with [`PASSIVE`]).
+    pub fn set_passive(&self) {
+        self.passive.store(true, Ordering::SeqCst);
+    }
+
+    pub fn passive(&self) -> bool {
+        self.passive.load(Ordering::SeqCst)
+    }
+
+    /// Ok when this process keeps the folders; else what to say.
+    pub fn own(&self) -> Result<(), String> {
+        if self.passive() {
+            Err(PASSIVE.to_string())
+        } else {
+            Ok(())
+        }
+    }
+
     async fn save(&self) {
+        if self.passive() {
+            return;
+        }
         let pairs = self.state.lock().await.clone();
         let (bookmarks, takeover) = self.extra.lock().await.clone();
         let f = StateFile {
@@ -781,8 +824,10 @@ impl Runner {
 
     async fn emit(&self) {
         let v = self.snapshot().await;
-        let body = Self::public(&v).to_string();
-        let _ = write_atomic(&public_path(), body.as_bytes());
+        if !self.passive() {
+            let body = Self::public(&v).to_string();
+            let _ = write_atomic(&public_path(), body.as_bytes());
+        }
         // the bar's glyph (bar.rs) — there may be no window to hear the event
         if let Some(bar) = &self.bar {
             bar.note_folders(&v).await;
@@ -857,11 +902,21 @@ impl Runner {
 
     /// Read `[[sync.folders]]`, (re)build every trigger. `catch_up` runs every
     /// pair once shortly after (start, or folders arriving from the account).
+    /// A passive runner only reads: the list, the switch and the state file
+    /// the keeping process writes, so the window shows what it does.
     pub async fn reload(self: &Arc<Self>, catch_up: bool) {
         let v = conf_get("sync.folders").await.unwrap_or(Value::Null);
         let pairs: Vec<Pair> = serde_json::from_value(v).unwrap_or_default();
         let pairs: Vec<Pair> = pairs.into_iter().filter(|p| p.validate().is_ok()).collect();
         self.read_auto().await;
+        if self.passive() {
+            let f = load_state();
+            *self.state.lock().await = f.pairs;
+            *self.extra.lock().await = (f.bookmarks, f.takeover);
+            *self.pairs.lock().await = pairs;
+            self.emit().await;
+            return;
+        }
         {
             let mut t = self.tasks.lock().await;
             for h in t.drain(..) {
@@ -1079,6 +1134,9 @@ impl Runner {
     /// Queue a run (once — a folder already queued is not queued again).
     /// `auto`: honour the auto-sync switch and this machine's pause.
     pub async fn request(self: &Arc<Self>, key: &str, auto: bool) {
+        if self.passive() {
+            return;
+        }
         if auto {
             if !self.read_auto().await {
                 return;
@@ -1107,6 +1165,7 @@ impl Runner {
     }
 
     pub async fn run(&self, key: &str) -> Result<Value, String> {
+        self.own()?;
         let pair = self
             .pairs
             .lock()
@@ -1238,6 +1297,9 @@ impl Runner {
     }
 
     pub async fn run_all(self: &Arc<Self>) -> Value {
+        if self.passive() {
+            return json!({ "ok": false, "failed": [], "error": PASSIVE });
+        }
         let keys: Vec<String> = self.pairs.lock().await.iter().map(Pair::key).collect();
         let mut failed: Vec<String> = Vec::new();
         for k in keys {
@@ -1499,12 +1561,17 @@ fn tail(stdout: &[u8], stderr: &[u8]) -> String {
 // ── what the window asks (the Tauri app's commands until 0.18) ───────────────
 
 pub async fn folders_list(r: &Arc<Runner>) -> Result<Value, String> {
+    if r.passive() {
+        // nothing tells this process what the keeping one changed: read it
+        r.reload(false).await;
+    }
     Ok(r.snapshot().await)
 }
 
 /// Save the whole list through ewe-conf (the one file carries it to every
 /// machine), rebuild the triggers, and start the folders that are new.
 pub async fn folders_set(r: &Arc<Runner>, pairs: Vec<Pair>) -> Result<Value, String> {
+    r.own()?;
     for p in &pairs {
         p.validate()?;
     }
@@ -1552,6 +1619,7 @@ pub async fn folders_run(r: &Arc<Runner>, key: String) -> Result<Value, String> 
 }
 
 pub async fn folders_run_all(r: &Arc<Runner>) -> Result<Value, String> {
+    r.own()?;
     Ok(r.run_all().await)
 }
 
@@ -1562,6 +1630,7 @@ pub async fn folders_local_override(
     key: String,
     local: Option<String>,
 ) -> Result<Value, String> {
+    r.own()?;
     if let Some(l) = &local {
         if l.contains("..") || l.trim().is_empty() {
             return Err("bad path".into());
@@ -1584,6 +1653,7 @@ pub async fn folders_local_override(
 /// Pause or resume one folder on THIS machine — the account keeps it, other
 /// machines keep syncing it.
 pub async fn folders_pause(r: &Arc<Runner>, key: String, paused: bool) -> Result<Value, String> {
+    r.own()?;
     {
         let mut st = r.state.lock().await;
         st.entry(key.clone()).or_default().paused = paused;
@@ -1605,6 +1675,7 @@ pub async fn folders_resolve(
     path: String,
     keep: String,
 ) -> Result<Value, String> {
+    r.own()?;
     let pair = r
         .pairs
         .lock()
@@ -1621,6 +1692,8 @@ pub async fn folders_resolve(
         .ok_or("bad path")?;
     let original_name = conflict_original(&name).ok_or("not a conflict copy")?;
     let original = copy.with_file_name(original_name);
+    // never under a run of the engine: it may be writing these very files
+    let _run = r.run_lock.lock().await;
     match keep.as_str() {
         "mine" => std::fs::rename(&copy, &original).map_err(|e| format!("rename: {e}"))?,
         "theirs" => std::fs::remove_file(&copy).map_err(|e| format!("remove: {e}"))?,
@@ -1645,6 +1718,7 @@ pub async fn folders_resolve(
 /// and add the same folders here. The files stay where they are; the first
 /// run reconciles them (files that match on both sides are not copied).
 pub async fn folders_takeover(r: &Arc<Runner>) -> Result<Value, String> {
+    r.own()?;
     let Some((server, _)) = cloud_meta() else {
         return Err("Sign in first.".into());
     };
@@ -1985,5 +2059,92 @@ mod tests {
         assert!(!looks_offline(
             "Server replied with HTTP 507 Insufficient Storage"
         ));
+    }
+
+    /// The review's case: the installed ewe Sync keeps the folders, a second
+    /// process is opened. Its window reads; every change or run refuses
+    /// before it reads or writes anything (the list would have been written
+    /// as `[] + new`, every other folder gone for every computer).
+    #[test]
+    fn a_passive_runner_runs_and_writes_nothing() {
+        crate::rt::block_on(async {
+            let r = Runner::blank();
+            assert!(r.own().is_ok());
+            r.set_passive();
+            let p = Pair {
+                remote: "Work".into(),
+                local: "~/Work".into(),
+                mode: "two-way".into(),
+                trigger: "change".into(),
+                interval: 10,
+                exclude: Vec::new(),
+                hidden: false,
+            };
+            let k = p.key();
+            let said = |r: Result<Value, String>| r.expect_err("refused");
+            assert_eq!(said(folders_set(&r, vec![p.clone()]).await), PASSIVE);
+            assert_eq!(said(folders_pause(&r, k.clone(), true).await), PASSIVE);
+            assert_eq!(said(folders_run(&r, k.clone()).await), PASSIVE);
+            assert_eq!(said(folders_run_all(&r).await), PASSIVE);
+            assert_eq!(
+                said(
+                    folders_resolve(
+                        &r,
+                        k.clone(),
+                        "a (conflicted copy).txt".into(),
+                        "mine".into()
+                    )
+                    .await
+                ),
+                PASSIVE
+            );
+            assert_eq!(said(folders_takeover(&r).await), PASSIVE);
+            assert_eq!(
+                said(folders_local_override(&r, k.clone(), None).await),
+                PASSIVE
+            );
+            assert_eq!(r.run_all().await["ok"], json!(false));
+            r.request(&k, false).await;
+            assert!(r.queued.lock().await.is_empty(), "nothing queued");
+            assert!(r.state.lock().await.is_empty(), "no state changed");
+            assert!(r.tasks.lock().await.is_empty(), "no trigger");
+        });
+    }
+
+    /// Keeping a copy renames or deletes files in the folder: never while
+    /// the engine runs on it (the review's 9a). Held by a run, the resolve
+    /// waits and touches nothing; it is dropped here before it would save.
+    #[test]
+    fn resolving_waits_for_a_run() {
+        let d = std::env::temp_dir().join(format!("ewe-sync-resolve-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let copy = "a (conflicted copy 2026-09-02 153000).txt";
+        std::fs::write(d.join("a.txt"), "theirs").unwrap();
+        std::fs::write(d.join(copy), "mine").unwrap();
+        crate::rt::block_on(async {
+            let r = Runner::blank();
+            let p = Pair {
+                remote: "Docs".into(),
+                local: d.display().to_string(),
+                mode: "two-way".into(),
+                trigger: "change".into(),
+                interval: 10,
+                exclude: Vec::new(),
+                hidden: false,
+            };
+            let k = p.key();
+            *r.pairs.lock().await = vec![p];
+            let run = r.run_lock.lock().await;
+            let waited = tokio::time::timeout(
+                Duration::from_millis(150),
+                folders_resolve(&r, k, copy.into(), "mine".into()),
+            )
+            .await;
+            assert!(waited.is_err(), "it waited for the run");
+            drop(run);
+        });
+        assert!(d.join(copy).exists(), "nothing renamed under the run");
+        assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "theirs");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -797,7 +797,9 @@ pub fn is_first_machine(cloud: Option<&Cloud>, sync: &Value, f: Option<&Folders>
     cloud.is_some_and(|c| c.signed_in)
         && !sync.is_null()
         && !sync.get("remote").is_some_and(truthy)
-        && f.is_none_or(|f| f.pairs.is_empty() && f.app.folders.is_empty())
+        // only once the list is known: "no folders yet" from a list not read
+        // would offer to start one, and saving it would drop the rest
+        && f.is_some_and(|f| f.pairs.is_empty() && f.app.folders.is_empty())
 }
 
 /// "Saved by this computer" / the other computer's name, for the settings alert.

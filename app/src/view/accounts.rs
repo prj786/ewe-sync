@@ -30,15 +30,6 @@ use ewe::{Renderer, Theme};
 use crate::app::Message;
 use crate::style;
 
-/// The page's `@media (max-width: 480px)`: window pixels, whatever the
-/// text size (as the rail folds below libewe's `RAIL_COMPACT_BELOW`).
-pub const NARROW_BELOW: f32 = 480.0; // ewe-lint: allow (a breakpoint in window pixels, as the CSS had it)
-
-/// The window is narrow: rows let their trail drop under the text.
-pub fn narrow(width: f32) -> bool {
-    width < NARROW_BELOW
-}
-
 /// A group with an optional action in its header (`Group.svelte`'s
 /// `action` snippet): the button sits at the right, its foot on the
 /// overline's baseline.

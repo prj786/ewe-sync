@@ -280,6 +280,23 @@ impl SyncApp {
         ])
     }
 
+    /// The pane went off screen (`SyncApp::leave`): the page's component
+    /// state goes as 0.18's did on unmount — the password typed and not sent,
+    /// the error, the dialog, the keyring's next step. The address and the
+    /// name stay (0.18 read them back from what it remembered). A browser
+    /// sign-in under way keeps its waiting line.
+    pub(crate) fn account_leave(&mut self) {
+        let a = &mut self.account;
+        crate::services::backend::forget(&mut a.password);
+        a.error.clear();
+        a.browser_hint = false;
+        a.reset_done = false;
+        a.confirm_sign_out = false;
+        if self.busy != Busy::SignIn {
+            a.via_browser = false;
+        }
+    }
+
     pub(crate) fn account_update(&mut self, m: Msg) -> Task<Message> {
         match m {
             Msg::Loaded(p) => {
@@ -353,7 +370,7 @@ impl SyncApp {
                 }
                 match answer {
                     Ok(r) if ok(&r) => {
-                        self.account.password.clear();
+                        crate::services::backend::forget(&mut self.account.password);
                         let who = first_said(&r, &["display_name", "user"]).unwrap_or_default();
                         self.say(format!("Signed in as **{who}**"), Say::Success, None);
                         // the same next steps as the shell's sign-in (your

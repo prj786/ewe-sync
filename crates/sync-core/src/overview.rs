@@ -167,6 +167,7 @@ pub fn open_safe() -> Result<(), String> {
 /// Safe. The settings result comes back; the rest reports through its own
 /// status.
 pub async fn sync_everything(svc: &crate::Service) -> Result<Value, String> {
+    svc.runner.own()?;
     let bar = &svc.bar;
     let _busy = bar.busy();
     let conf = run_tool("ewe-conf", &["sync"], None, &[]).await?.json;
@@ -275,6 +276,7 @@ pub async fn restore_preview(runner: &Arc<Runner>) -> Result<Value, String> {
 /// the desktop re-themes, apps wait in Komble), auto-sync on, the folders
 /// it lists start now, the browser and Safe are nudged.
 pub async fn restore_everything(svc: &crate::Service) -> Result<Value, String> {
+    svc.runner.own()?;
     let bar = &svc.bar;
     let _busy = bar.busy();
     let r = crate::cloud::conf_restore().await?;
@@ -407,5 +409,24 @@ mod tests {
             parse_deep_link(&a(&["--add-folder", "/home/u/../etc"])),
             None
         );
+    }
+
+    /// Sync now and Bring everything back run the folders: a process that
+    /// does not keep them refuses both before anything runs.
+    #[test]
+    fn a_passive_process_syncs_and_restores_nothing() {
+        crate::rt::block_on(async {
+            let svc = crate::Service {
+                bar: crate::bar::Bar::new(),
+                runner: crate::folders::Runner::blank(),
+                emit: crate::events::noop(),
+            };
+            svc.bar.mute();
+            svc.runner.set_passive();
+            assert!(svc.passive());
+            let words = crate::folders::PASSIVE;
+            assert_eq!(sync_everything(&svc).await.unwrap_err(), words);
+            assert_eq!(restore_everything(&svc).await.unwrap_err(), words);
+        });
     }
 }

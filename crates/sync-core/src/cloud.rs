@@ -109,8 +109,9 @@ pub async fn cloud_login(
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let mut line = password.unwrap_or_default().into_bytes();
         line.push(b'\n');
-        stdin.write_all(&line).await.map_err(estr)?;
-        line.fill(0);
+        let wrote = stdin.write_all(&line).await.map_err(estr);
+        zeroize::Zeroize::zeroize(&mut line);
+        wrote?;
         drop(stdin);
     }
     let stderr = child.stderr.take().ok_or("no stderr")?;

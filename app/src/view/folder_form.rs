@@ -25,7 +25,7 @@ fn form(m: Field) -> Message {
 pub fn form_sheet<'a>(app: &'a SyncApp) -> Option<Sheet<'a, Message>> {
     let e = app.folders_page.editing.as_ref()?;
     let is_new = e.key.is_none();
-    let busy = app.busy != Busy::Idle;
+    let busy = app.busy != Busy::Idle || app.passive();
     let fm = &e.form;
     if fm.browsing {
         return Some(picker(e));

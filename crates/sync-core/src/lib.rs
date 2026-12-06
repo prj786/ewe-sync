@@ -46,12 +46,31 @@ impl Service {
     /// run the sync engine twice at once, and two bar feeds would fight.
     pub fn start(&self) -> bool {
         if !runner_lock() {
+            self.stay_passive();
             return false;
         }
         self.bar.start();
         let runner = self.runner.clone();
         rt::spawn(async move { runner.start().await });
         true
+    }
+}
+
+impl Service {
+    /// Another process keeps the folders and feeds the bar (it holds the
+    /// runner lock, or it is the installed ewe Sync): this one only reads.
+    /// The bar is muted, the runner reads the list and that process's state
+    /// file but runs and writes nothing ([`folders::PASSIVE`]).
+    pub fn stay_passive(&self) {
+        self.bar.mute();
+        self.runner.set_passive();
+        let runner = self.runner.clone();
+        rt::spawn(async move { runner.reload(false).await });
+    }
+
+    /// See [`Service::stay_passive`].
+    pub fn passive(&self) -> bool {
+        self.runner.passive()
     }
 }
 

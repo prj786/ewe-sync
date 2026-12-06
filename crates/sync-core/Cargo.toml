@@ -18,6 +18,7 @@ tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 notify = "7"                    # inotify for the "on change" folder trigger
 toml = "0.8"                    # reads the account's copy of ewe.conf for the restore preview
+zeroize = "1"                   # a password's bytes are zeroed once it went down a tool's stdin
 
 # Everything ewe-sync does is the user's own: it drives the ewe tools (ewe-cloud,
 # ewe-conf, ewe-auth) as argv, talks WebDAV with the account's app password,

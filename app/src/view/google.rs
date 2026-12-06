@@ -8,7 +8,7 @@ use ewe::prelude::*;
 use ewe::theme::Text as TextClass;
 use ewe::widget::{
     AvatarSize, Density, Well, avatar, badge, button, empty_state, icon_button, inline_alert, link,
-    list, list_in, page, spinner, tooltip,
+    list, list_in, spinner, tooltip,
 };
 
 use crate::app::{Message, SyncApp};
@@ -21,10 +21,10 @@ fn google(m: Msg) -> Message {
 }
 
 pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
-    let narrow = accounts::narrow(width);
+    let narrow = style::narrow(width);
     let g = &app.google;
     let state = g.client_state();
-    let mut p = page().title("Google").description(
+    let mut p = style::page(width).title("Google").description(
         "Optional: Gmail in Quick settings and Drive as a folder. Settings sync never uses Google.",
     );
     if state == ClientState::Invalid {

@@ -14,8 +14,8 @@ use ewe::prelude::*;
 use ewe::theme::{Button as BtnClass, Container, Text as TextClass};
 use ewe::widget::{
     ButtonMetrics, Dialog, SkeletonShape, Well, badge, button, column, container,
-    dialog as confirm, ellipsis, empty_state, list, list_in, list_row, page, row, rule, scrollable,
-    skeleton, space, spinner, switch, text,
+    dialog as confirm, ellipsis, empty_state, list, list_in, row, rule, scrollable, skeleton,
+    space, spinner, switch, text,
 };
 
 use crate::app::{Message, Pane, SyncApp};
@@ -30,12 +30,12 @@ fn msg(m: Msg) -> Message {
     Message::Machine(m)
 }
 
-pub fn view<'a>(app: &'a SyncApp, _width: f32) -> Element<'a, Message> {
+pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     let f = app.machine_facts();
     let signed_in = app.signed_in();
     let read = !app.sync.is_null();
     let now = model::now();
-    let mut p = page().title(TITLE).description(DESC);
+    let mut p = style::page(width).title(TITLE).description(DESC);
     if signed_in && read && f.conflict.is_none() {
         p = p.action(sync_action(app, &f));
     }
@@ -138,20 +138,18 @@ pub fn view<'a>(app: &'a SyncApp, _width: f32) -> Element<'a, Message> {
         Part::Row(kv_row("Last synced here", last)),
         Part::Divider,
         Part::Row(
-            list_row("Auto-sync")
+            style::row("Auto-sync", width)
                 .description(
                     "Back up whenever something changes; bring the account’s copy back at sign-in when it’s newer.",
                 )
-                .wrap(true)
                 .trailing(switch(enabled).on_toggle(|v| msg(Msg::Auto(v))))
                 .into(),
         ),
     ];
     if f.conflict.is_none() && f.has_remote {
         parts.push(Part::Row(
-            list_row("Restore from your account")
+            style::row("Restore from your account", width)
                 .description("Replace this computer’s settings with the copy in your account.")
-                .wrap(true)
                 .trailing(
                     button("Restore…")
                         .size(ControlSize::Sm)
@@ -184,7 +182,9 @@ fn sync_action<'a>(app: &SyncApp, f: &Facts) -> Element<'a, Message> {
         } else {
             button("Sync now").icon("refresh-cw")
         };
-        b.primary().on_press(Message::SyncNow).into()
+        b.primary()
+            .on_press_maybe((!app.passive()).then_some(Message::SyncNow))
+            .into()
     }
 }
 
@@ -294,7 +294,7 @@ fn sync_error<'a>(app: &SyncApp, f: &Facts) -> Element<'a, Message> {
 /// "Restore settings from …?" — the account's copy replaces this computer's;
 /// the current one is kept as a backup beside it.
 pub fn dialog<'a>(app: &'a SyncApp) -> Option<Dialog<'a, Message>> {
-    if !app.machine.confirm_restore {
+    if app.pane != Pane::Machine || !app.machine.confirm_restore {
         return None;
     }
     let f = app.machine_facts();

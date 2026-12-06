@@ -148,6 +148,16 @@ impl Backend {
         matches!(self, Backend::Mock(_))
     }
 
+    /// Another process keeps the folders (`Service::stay_passive`; the mock:
+    /// `passive=1`): this window reads, and the actions that would change or
+    /// run them are off.
+    pub fn passive(&self) -> bool {
+        match self {
+            Backend::Live(svc) => svc.passive(),
+            Backend::Mock(m) => m.lock().is_ok_and(|m| m.passive()),
+        }
+    }
+
     /// Ask; the answer comes back as the task's output. Nothing runs until the
     /// task does (tests never run tasks).
     pub fn call(&self, cmd: Cmd) -> Task<Answer> {
@@ -265,6 +275,31 @@ impl std::fmt::Debug for Secret {
 
 impl Drop for Secret {
     fn drop(&mut self) {
-        std::mem::take(&mut self.0).into_bytes().fill(0);
+        forget(&mut self.0);
+    }
+}
+
+/// Let go of a password: its bytes zeroed (volatile writes — a plain fill of
+/// a buffer about to be freed is a dead store the optimiser may drop), then
+/// emptied. A cleared `String` keeps its bytes as they were. Both secrets'
+/// `Drop` and the sign-in form's field use it.
+pub fn forget(password: &mut String) {
+    zeroize::Zeroize::zeroize(password);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::forget;
+
+    #[test]
+    fn a_forgotten_password_leaves_zeros_behind() {
+        let mut p = String::from("hunter2");
+        let (at, cap) = (p.as_ptr(), p.capacity());
+        forget(&mut p);
+        assert!(p.is_empty());
+        assert_eq!(p.capacity(), cap, "the same buffer, still ours");
+        // SAFETY: the buffer is still allocated (owned by `p`, capacity kept)
+        let left = unsafe { std::slice::from_raw_parts(at, 7) };
+        assert_eq!(left, &[0u8; 7], "zeroed, not only shortened");
     }
 }

@@ -75,7 +75,7 @@ fn sync_now<'a>(app: &SyncApp) -> Element<'a, Message> {
         button("Sync now")
             .primary()
             .icon("refresh-cw")
-            .on_press(Message::SyncNow)
+            .on_press_maybe((!app.passive()).then_some(Message::SyncNow))
             .into()
     }
 }
@@ -310,7 +310,7 @@ fn welcome_card<'a>(app: &'a SyncApp, now: jiff::Timestamp) -> Element<'a, Messa
     } else {
         button("Bring everything back")
             .primary()
-            .on_press(Message::BringBack)
+            .on_press_maybe((!app.passive()).then_some(Message::BringBack))
     };
     card()
         .in_pane(true)
@@ -401,7 +401,7 @@ fn first_card<'a>(app: &'a SyncApp) -> Element<'a, Message> {
     } else {
         button("Start syncing")
             .primary()
-            .on_press(Message::StartSyncing)
+            .on_press_maybe((!app.passive()).then_some(Message::StartSyncing))
     };
     c.action(
         button("Not now")
