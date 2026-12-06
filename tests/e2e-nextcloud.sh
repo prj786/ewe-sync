@@ -14,12 +14,12 @@
 #   5 A publishes sync-folders.json, `ewe-sync --status` prints it, and the
 #     folder has a GTK bookmark
 # Needs podman with docker.io/library/nextcloud:stable, nextcloudcmd, a built
-# ewe-sync (cargo build in src-tauri) and an ewe checkout (EWE_REPO, default
+# ewe-sync (`cargo build -p ewe-sync`) and an ewe checkout (EWE_REPO, default
 # ../ewe). Without one of them it says what is missing and exits 0.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 EWE="${EWE_REPO:-../ewe}"
-BIN="${EWE_SYNC_BIN:-src-tauri/target/debug/ewe-sync}"
+BIN="${EWE_SYNC_BIN:-target/debug/ewe-sync}"
 IMG="${EWE_SYNC_E2E_IMAGE:-docker.io/library/nextcloud:stable}"
 skip() { echo "skip: $*"; exit 0; }
 command -v podman >/dev/null || skip "no podman"

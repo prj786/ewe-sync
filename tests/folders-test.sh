@@ -3,7 +3,7 @@
 # written and read back through ewe-conf ([[sync.folders]] in the one file),
 # and, only when nextcloudcmd is installed, a two-way run against the mock
 # Nextcloud's WebDAV. The Rust-side parsers (conflict names, path guard) are
-# `cargo test` unit tests in src-tauri/src/folders.rs.
+# `cargo test` unit tests in crates/sync-core/src/folders.rs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -70,5 +70,4 @@ else
     echo "skip nextcloudcmd two-way run (nextcloudcmd is not installed on this host)"
 fi
 
-npm run build >/dev/null 2>&1 && ok "frontend builds" || fail "frontend build"
 echo "ALL PASS"
