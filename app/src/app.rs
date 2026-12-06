@@ -129,10 +129,85 @@ pub fn scene(name: &str) -> Option<(Pane, &'static str, Option<ShotStep>)> {
         "machines-out" => (Pane::Machines, "state=out", None),
         "machines-loading" => (Pane::Machines, "slow=machines_list", None),
         "folders" => (Pane::Folders, "", None),
-        "machine" => (Pane::Machine, "", None),
-        "account" => (Pane::Account, "", None),
         "mail" => (Pane::Mail, "", None),
         "google" => (Pane::Google, "", None),
+        // ── Settings & apps, Account (phase 2b) ──
+        "machine" => (Pane::Machine, "", None),
+        "machine-newer" => (Pane::Machine, "conflict=newer", None),
+        "machine-exists" => (Pane::Machine, "conflict=exists", None),
+        "machine-mine" => (Pane::Machine, "conflict=mine", None),
+        "machine-error" => (Pane::Machine, "syncerror=Host%20not%20found", None),
+        "machine-details" => (
+            Pane::Machine,
+            "syncerror=Host%20not%20found",
+            Some(ShotStep::Machine(crate::machine::Step::Details)),
+        ),
+        "machine-noprovider" => (Pane::Machine, "syncerror=no-provider", None),
+        "machine-first" => (Pane::Machine, "scene=first", None),
+        "machine-out" => (Pane::Machine, "state=out", None),
+        "machine-loading" => (Pane::Machine, "slow=conf_sync_status", None),
+        "machine-restore" => (
+            Pane::Machine,
+            "",
+            Some(ShotStep::Machine(crate::machine::Step::AskRestore)),
+        ),
+        "machine-newer-restore" => (
+            Pane::Machine,
+            "conflict=newer",
+            Some(ShotStep::Machine(crate::machine::Step::AskRestore)),
+        ),
+        "machine-restoring" => (
+            Pane::Machine,
+            "slow=conf_restore",
+            Some(ShotStep::Machine(crate::machine::Step::Restore)),
+        ),
+        "machine-backing" => (
+            Pane::Machine,
+            "scene=first&slow=conf_push",
+            Some(ShotStep::Machine(crate::machine::Step::BackUp)),
+        ),
+        "account" => (Pane::Account, "", None),
+        "account-out" => (Pane::Account, "state=out", None),
+        "account-keyring" => (Pane::Account, "state=out&keyring=locked", None),
+        "account-unavailable" => (Pane::Account, "state=out&keyring=unavailable", None),
+        "account-refused" => (Pane::Account, "state=out&reason=keyring", None),
+        "account-revoked" => (Pane::Account, "state=out&reason=revoked", None),
+        "account-offline" => (Pane::Account, "offline=1", None),
+        "account-signout" => (
+            Pane::Account,
+            "",
+            Some(ShotStep::Account(crate::account::Step::AskSignOut)),
+        ),
+        "account-signingout" => (
+            Pane::Account,
+            "slow=cloud_logout",
+            Some(ShotStep::Account(crate::account::Step::SignOut)),
+        ),
+        "account-reset" => (
+            Pane::Account,
+            "state=out&keyring=locked",
+            Some(ShotStep::Account(crate::account::Step::ResetKeyring)),
+        ),
+        "account-empty" => (
+            Pane::Account,
+            "state=out",
+            Some(ShotStep::Account(crate::account::Step::SignInEmpty)),
+        ),
+        "account-wrong" => (
+            Pane::Account,
+            "state=out&login=wrong",
+            Some(ShotStep::Account(crate::account::Step::SignIn)),
+        ),
+        "account-signing" => (
+            Pane::Account,
+            "state=out&slow=cloud_login",
+            Some(ShotStep::Account(crate::account::Step::SignIn)),
+        ),
+        "account-browser" => (
+            Pane::Account,
+            "state=out&slow=cloud_login",
+            Some(ShotStep::Account(crate::account::Step::Browser)),
+        ),
         _ => return None,
     })
 }
@@ -144,6 +219,10 @@ pub enum ShotStep {
     SyncNow,
     /// Turn the first switch (Settings & apps) off: its toast.
     Toggle,
+    /// A Settings & apps step (phase 2b).
+    Machine(crate::machine::Step),
+    /// An Account step (phase 2b).
+    Account(crate::account::Step),
 }
 
 /// What this computer remembers for Overview (the page's localStorage):
@@ -193,6 +272,10 @@ pub enum Ask {
     OpenSafe,
     /// nothing to show (the Sync now after Start syncing)
     Quiet,
+    /// Settings & apps (phase 2b)
+    Machine(crate::machine::Ask),
+    /// Account (phase 2b)
+    Account(crate::account::Ask),
 }
 
 #[derive(Debug, Clone)]
@@ -227,6 +310,10 @@ pub enum Message {
     BackUp,
     Toast(ToastEvent),
     Shot(ShotStep),
+    /// Settings & apps (phase 2b)
+    Machine(crate::machine::Msg),
+    /// Account (phase 2b)
+    Account(crate::account::Msg),
 }
 
 pub struct SyncApp {
@@ -262,6 +349,10 @@ pub struct SyncApp {
     pub toasts: Toasts<Message>,
     /// a window is on screen (refreshes stop while there is none)
     pub shown: bool,
+    /// Settings & apps (phase 2b)
+    pub machine: crate::machine::Machine,
+    /// Account (phase 2b)
+    pub account: crate::account::Account,
 }
 
 impl SyncApp {
@@ -295,6 +386,8 @@ impl SyncApp {
             consent_url: String::new(),
             toasts: Toasts::new().with_limit(1),
             shown: false,
+            machine: Default::default(),
+            account: Default::default(),
         }
     }
 
@@ -329,13 +422,19 @@ impl SyncApp {
             }
         }
         app.folders = get(Cmd::FoldersList).map(|v| model::read(&v));
+        // Settings & apps names this computer signed in or out
+        if app.me.name.is_empty() {
+            app.me = get(Cmd::ThisMachine)
+                .map(|v| model::read(&v))
+                .unwrap_or_default();
+        }
         app.shown = true;
         app.renav();
         app
     }
 
     /// Ask the back end; the answer comes back as `Message::Answer(ask, …)`.
-    fn ask(&self, cmd: Cmd, ask: Ask) -> Task<Message> {
+    pub(crate) fn ask(&self, cmd: Cmd, ask: Ask) -> Task<Message> {
         match &self.backend {
             Some(b) => b.call(cmd).map(move |a| Message::Answer(ask.clone(), a)),
             None => Task::none(),
@@ -364,13 +463,13 @@ impl SyncApp {
 
     /// App.svelte's `refresh`: the account, then (signed in) the one file, the
     /// browser and Safe.
-    fn refresh(&self) -> Task<Message> {
+    pub(crate) fn refresh(&self) -> Task<Message> {
         self.ask(Cmd::CloudStatus, Ask::Cloud)
     }
 
     /// The page's toast (Toasts.svelte): one at a time (a new one replaces
     /// the last), the tone's glyph, always a close button; 5 s, or `secs`.
-    fn say(&mut self, message: impl Into<String>, tone: Say, secs: Option<u64>) {
+    pub(crate) fn say(&mut self, message: impl Into<String>, tone: Say, secs: Option<u64>) {
         use ewe::theme::Tone as T;
         let (glyph, t) = match tone {
             Say::Info => ("info", T::Neutral),
@@ -704,6 +803,8 @@ impl SyncApp {
                 let _ = core;
                 Task::none()
             }
+            Ask::Machine(a) => self.machine_answered(a, answer),
+            Ask::Account(a) => self.account_answered(a, answer),
         }
     }
 
@@ -768,11 +869,17 @@ impl SyncApp {
         if self.pane == Pane::Machines {
             tasks.push(self.load_machines());
         }
+        if self.pane == Pane::Machine {
+            tasks.push(self.machine_enter());
+        }
         Task::batch(tasks)
     }
 
     fn go(&mut self, pane: Pane) -> Task<Message> {
         self.pane = pane;
+        if pane == Pane::Machine {
+            return self.machine_enter();
+        }
         if pane == Pane::Machines && self.signed_in() && !self.machines_loaded {
             return self.load_machines();
         }
@@ -872,7 +979,8 @@ impl App for SyncApp {
             ewe::desktop::app_state().load_or_default::<OverviewPrefs>(PREFS)
         })
         .map(Message::PrefsLoaded);
-        (app, Task::batch([start, prefs]))
+        let account = app.account_load();
+        (app, Task::batch([start, prefs, account]))
     }
 
     fn update(&mut self, core: &Core, message: Message) -> Task<Message> {
@@ -1014,7 +1122,11 @@ impl App for SyncApp {
                     core,
                     Message::SetConf("sync.enabled", false, "Settings & apps"),
                 ),
+                ShotStep::Machine(s) => self.machine_shot(core, s),
+                ShotStep::Account(s) => self.account_shot(core, s),
             },
+            Message::Machine(m) => self.machine_update(m),
+            Message::Account(m) => self.account_update(m),
         }
     }
 
@@ -1054,6 +1166,9 @@ impl App for SyncApp {
         }
         if l.add_folder.is_some() {
             self.pending_add = l.add_folder;
+        }
+        if self.pane == Pane::Machine && self.shown {
+            return self.machine_enter();
         }
         if self.pane == Pane::Machines && self.shown {
             self.load_machines()

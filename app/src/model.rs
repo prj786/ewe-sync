@@ -146,6 +146,8 @@ pub struct Machine {
 pub struct ThisMachine {
     pub id: String,
     pub name: String,
+    /// shown on Settings & apps
+    pub ewe_version: String,
 }
 
 /// What a restore would bring back (`restore_preview`).
@@ -414,6 +416,10 @@ pub enum Busy {
     Sync,
     Restore,
     Folders,
+    /// Account: a sign-in in flight (the page's "signin")
+    SignIn,
+    /// Account: signing out (the page's "logout")
+    SignOut,
 }
 
 // ── plain words for what the engines say ────────────────────────────────────
@@ -1095,6 +1101,7 @@ mod tests {
         let me = ThisMachine {
             id: "b".into(),
             name: "desk-pc".into(),
+            ..Default::default()
         };
         let mut l = vec![
             Machine {
