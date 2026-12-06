@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use sync_core::folders::Pair;
 use sync_core::{Event, Service};
 
+use crate::folders::Shot as FolderShot;
 use crate::model::{
     self, Browser, Busy, Cloud, Folders, Machine, Preview, Safe, Suggestion, ThisMachine,
 };
@@ -129,6 +130,51 @@ pub fn scene(name: &str) -> Option<(Pane, &'static str, Option<ShotStep>)> {
         "machines-out" => (Pane::Machines, "state=out", None),
         "machines-loading" => (Pane::Machines, "slow=machines_list", None),
         "folders" => (Pane::Folders, "", None),
+        // Folders (phase 2a): the reference recipe's states and clicks
+        "folders-error" => (Pane::Folders, "error=1", None),
+        "folders-app" => (Pane::Folders, "app=1", None),
+        "folders-empty" => (Pane::Folders, "scene=first", None),
+        "folders-out" => (Pane::Folders, "state=out", None),
+        "folders-conflicts" => (Pane::Folders, "conflicts=5", None),
+        "folders-menu" => (Pane::Folders, "", Some(ShotStep::Folders(FolderShot::Menu))),
+        "folders-add" => (Pane::Folders, "", Some(ShotStep::Folders(FolderShot::Add))),
+        "folders-stop" => (Pane::Folders, "", Some(ShotStep::Folders(FolderShot::Stop))),
+        "folders-conflicts-all" => (
+            Pane::Folders,
+            "conflicts=5",
+            Some(ShotStep::Folders(FolderShot::AllFiles)),
+        ),
+        "folders-details" => (
+            Pane::Folders,
+            "error=1",
+            Some(ShotStep::Folders(FolderShot::Details)),
+        ),
+        "folders-takeover" => (
+            Pane::Folders,
+            "app=1",
+            Some(ShotStep::Folders(FolderShot::Takeover)),
+        ),
+        "folders-change" => (
+            Pane::Folders,
+            "",
+            Some(ShotStep::Folders(FolderShot::Change)),
+        ),
+        "folders-more" => (Pane::Folders, "", Some(ShotStep::Folders(FolderShot::More))),
+        "folders-browse" => (
+            Pane::Folders,
+            "",
+            Some(ShotStep::Folders(FolderShot::Browse)),
+        ),
+        "folders-browse-in" => (
+            Pane::Folders,
+            "",
+            Some(ShotStep::Folders(FolderShot::BrowseIn)),
+        ),
+        "folders-addfolder" => (
+            Pane::Folders,
+            "",
+            Some(ShotStep::Folders(FolderShot::AddFolder)),
+        ),
         "machine" => (Pane::Machine, "", None),
         "account" => (Pane::Account, "", None),
         "mail" => (Pane::Mail, "", None),
@@ -144,6 +190,8 @@ pub enum ShotStep {
     SyncNow,
     /// Turn the first switch (Settings & apps) off: its toast.
     Toggle,
+    /// A Folders click (phase 2a).
+    Folders(FolderShot),
 }
 
 /// What this computer remembers for Overview (the page's localStorage):
@@ -227,6 +275,8 @@ pub enum Message {
     BackUp,
     Toast(ToastEvent),
     Shot(ShotStep),
+    /// The Folders pane (phase 2a): its own messages.
+    Folders(crate::folders::Msg),
 }
 
 pub struct SyncApp {
@@ -262,6 +312,8 @@ pub struct SyncApp {
     pub toasts: Toasts<Message>,
     /// a window is on screen (refreshes stop while there is none)
     pub shown: bool,
+    /// the Folders pane's own state (phase 2a)
+    pub folders_page: crate::folders::State,
 }
 
 impl SyncApp {
@@ -295,6 +347,7 @@ impl SyncApp {
             consent_url: String::new(),
             toasts: Toasts::new().with_limit(1),
             shown: false,
+            folders_page: crate::folders::State::default(),
         }
     }
 
@@ -357,7 +410,7 @@ impl SyncApp {
     }
 
     /// Rebuild the rail's counts after anything they read changed.
-    fn renav(&mut self) {
+    pub(crate) fn renav(&mut self) {
         let counts = model::nav_counts(&self.needs());
         self.nav = nav(&counts);
     }
@@ -370,7 +423,7 @@ impl SyncApp {
 
     /// The page's toast (Toasts.svelte): one at a time (a new one replaces
     /// the last), the tone's glyph, always a close button; 5 s, or `secs`.
-    fn say(&mut self, message: impl Into<String>, tone: Say, secs: Option<u64>) {
+    pub(crate) fn say(&mut self, message: impl Into<String>, tone: Say, secs: Option<u64>) {
         use ewe::theme::Tone as T;
         let (glyph, t) = match tone {
             Say::Info => ("info", T::Neutral),
@@ -768,11 +821,17 @@ impl SyncApp {
         if self.pane == Pane::Machines {
             tasks.push(self.load_machines());
         }
+        if self.pane == Pane::Folders {
+            tasks.push(crate::folders::shown(self));
+        }
         Task::batch(tasks)
     }
 
     fn go(&mut self, pane: Pane) -> Task<Message> {
         self.pane = pane;
+        if pane == Pane::Folders {
+            return crate::folders::shown(self);
+        }
         if pane == Pane::Machines && self.signed_in() && !self.machines_loaded {
             return self.load_machines();
         }
@@ -917,7 +976,12 @@ impl App for SyncApp {
                     if let Some(p) = ev.payload["pane"].as_str().and_then(Pane::from_id) {
                         self.pane = p;
                     }
-                    core.open_main_window()
+                    let folders = if self.pane == Pane::Folders && self.shown {
+                        crate::folders::shown(self)
+                    } else {
+                        Task::none()
+                    };
+                    Task::batch([core.open_main_window(), folders])
                 }
                 _ => Task::none(),
             },
@@ -1014,7 +1078,9 @@ impl App for SyncApp {
                     core,
                     Message::SetConf("sync.enabled", false, "Settings & apps"),
                 ),
+                ShotStep::Folders(s) => crate::folders::shot(self, core, s),
             },
+            Message::Folders(m) => crate::folders::update(self, core, m),
         }
     }
 
@@ -1054,6 +1120,9 @@ impl App for SyncApp {
         }
         if l.add_folder.is_some() {
             self.pending_add = l.add_folder;
+        }
+        if self.pane == Pane::Folders && self.shown {
+            return crate::folders::shown(self);
         }
         if self.pane == Pane::Machines && self.shown {
             self.load_machines()

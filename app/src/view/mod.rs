@@ -1,6 +1,9 @@
 //! The window: the rail (Side navigation) and the pane (App shell), the
 //! toasts over both — App.svelte's `.ewe-appwin`.
 
+pub mod folder_form;
+pub mod folders;
+pub mod layout;
 pub mod machines;
 pub mod overview;
 pub mod pending;
@@ -8,7 +11,7 @@ pub mod rail;
 
 use ewe::app::Core;
 use ewe::prelude::*;
-use ewe::widget::{RAIL_COMPACT_BELOW, app_shell, container, toaster};
+use ewe::widget::{RAIL_COMPACT_BELOW, app_shell, container, modal, toaster, with_sheet};
 
 use crate::app::{Message, Pane, SyncApp};
 
@@ -29,12 +32,22 @@ pub fn window<'a>(app: &'a SyncApp, core: &'a Core) -> Element<'a, Message> {
     let content: Element<'a, Message> = match app.pane {
         Pane::Overview => overview::view(app, w),
         Pane::Machines => machines::view(app),
+        Pane::Folders => folders::view(app, w),
         p => pending::view(p, app.signed_in()),
     };
-    let shell = toaster(
-        app_shell(rail::view(app, compact), content),
-        &app.toasts,
-        Message::Toast,
+    // a pane's sheet (beside the page, the window not dimmed) and its
+    // question (a dialog over the whole window)
+    let (sheet, question) = match app.pane {
+        Pane::Folders => (folders::sheet(app), folders::question(app)),
+        _ => (None, None),
+    };
+    let shell = modal(
+        toaster(
+            with_sheet(app_shell(rail::view(app, compact), content), sheet),
+            &app.toasts,
+            Message::Toast,
+        ),
+        question,
     );
     match app.launch.shot_size {
         // `--shot-width/height`: the root laid out at that size, top left, in

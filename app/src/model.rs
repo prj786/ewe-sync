@@ -70,6 +70,8 @@ pub struct Folders {
     pub app: AppSide,
     pub account_folder: Value,
     pub takeover: Value,
+    /// which sync tools are installed: `{nextcloudcmd, rclone}`
+    pub engines: Value,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]

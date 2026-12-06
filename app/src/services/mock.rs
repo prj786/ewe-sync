@@ -171,7 +171,7 @@ impl Mock {
                     "key": "Documents|two-way", "name": "Documents", "state": "error", "paused": false, "offline": false,
                     "pair": { "remote": "Documents", "local": "~/Documents", "mode": "two-way", "trigger": "change", "interval": 10, "exclude": [] },
                     "local_effective": "/home/sam/Documents", "running": false, "last_run": now - 300, "last_ok": false,
-                    "last_error": "11-01 17:02:11:514 [ warning nextcloud.sync.networkjob.put ]: PUT of \"Documents/thesis.pdf\" FINISHED WITH STATUS \"UnknownContentError Server replied \\\"507 Insufficient Storage\\\"\"\n11-01 17:02:11:520 [ critical nextcloud.sync.engine ]: Insufficient remote storage",
+                    "last_error": "11-01 17:02:11:514 [ warning nextcloud.sync.networkjob.put ]: PUT of \"Documents/thesis.pdf\" FINISHED WITH STATUS \"UnknownContentError Server replied \\\"507 Insufficient Storage\\\" to \\\"PUT https://cloud.example.net/remote.php/dav/files/sam/Documents/thesis.pdf\\\"\"\n11-01 17:02:11:520 [ critical nextcloud.sync.engine ]: Insufficient remote storage\n#=#=#=# Syncing changes.",
                     "conflicts": []
                 })
             } else {
@@ -221,6 +221,14 @@ impl Mock {
         }
     }
 
+    /// The folder pair with this key in the mock's list.
+    fn pair_mut(&mut self, key: &str) -> Option<&mut Value> {
+        self.folders["pairs"]
+            .as_array_mut()?
+            .iter_mut()
+            .find(|p| p["key"] == key)
+    }
+
     /// The answer to `cmd`, or None when `slow=<its name>` (it never answers).
     pub fn answer(&mut self, cmd: &Cmd) -> Option<Answer> {
         if self.params.get("slow") == Some(cmd.name()) {
@@ -262,12 +270,27 @@ impl Mock {
                 self.folders.clone()
             }
             Cmd::FoldersRun(_) => json!({ "ok": true }),
-            Cmd::FoldersSuggest => json!({ "items": [
-                { "kind": "desktop", "name": "Desktop", "local": "~/Desktop", "remote": "Desktop", "in_account": false, "remote_size": null, "exclude": [] },
-                { "kind": "documents", "name": "Documents", "local": "~/Documents", "remote": "Documents", "in_account": true, "remote_size": 314572800u64, "exclude": [] },
-                { "kind": "pictures", "name": "Pictures", "local": "~/Pictures", "remote": "Pictures", "in_account": false, "remote_size": null, "exclude": [] },
-                { "kind": "music", "name": "Music", "local": "~/Music", "remote": "Music", "in_account": false, "remote_size": null, "exclude": [] }
-            ]}),
+            Cmd::FoldersSuggest => {
+                // what is already connected is not suggested (devmock.js)
+                let taken: Vec<String> = self.folders["pairs"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|p| p["pair"]["local"].as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let items: Vec<Value> = [
+                    json!({ "kind": "desktop", "name": "Desktop", "local": "~/Desktop", "remote": "Desktop", "in_account": false, "remote_size": null, "exclude": [] }),
+                    json!({ "kind": "documents", "name": "Documents", "local": "~/Documents", "remote": "Documents", "in_account": true, "remote_size": 314572800u64, "exclude": [] }),
+                    json!({ "kind": "pictures", "name": "Pictures", "local": "~/Pictures", "remote": "Pictures", "in_account": false, "remote_size": null, "exclude": [] }),
+                    json!({ "kind": "music", "name": "Music", "local": "~/Music", "remote": "Music", "in_account": false, "remote_size": null, "exclude": [] }),
+                ]
+                .into_iter()
+                .filter(|s| !taken.iter().any(|t| Some(t.as_str()) == s["local"].as_str()))
+                .collect();
+                json!({ "items": items })
+            }
             Cmd::FolderSize(path) => {
                 let bytes: u64 = match path.as_str() {
                     "~/Desktop" => 52428800,
@@ -299,6 +322,46 @@ impl Mock {
                 json!({ "ok": true, "apps": 24, "folders": 2, "machine": "desk-pc" })
             }
             Cmd::MailStatus => json!({ "ok": true, "configured": true, "count": 2 }),
+            // Folders (phase 2a): devmock.js's handlers
+            Cmd::FoldersPause(key, paused) => {
+                if let Some(it) = self.pair_mut(key) {
+                    it["paused"] = json!(paused);
+                    it["state"] = json!(if *paused { "paused" } else { "synced" });
+                }
+                self.folders.clone()
+            }
+            Cmd::FoldersResolve(key, ..) => {
+                if let Some(it) = self.pair_mut(key) {
+                    it["conflicts"] = json!([]);
+                }
+                self.folders["conflicts"] = json!(0);
+                self.folders.clone()
+            }
+            Cmd::FoldersTakeover => {
+                self.folders["app"] = json!({ "running": false, "folders": [] });
+                self.folders["pairs"] = json!([{
+                    "key": "|two-way", "name": "Nextcloud", "state": "syncing", "paused": false, "offline": false,
+                    "pair": { "remote": "", "local": "~/Nextcloud", "mode": "two-way", "trigger": "change", "interval": 10, "exclude": [], "hidden": true },
+                    "local_effective": "/home/sam/Nextcloud", "running": true, "last_run": 0, "last_ok": false, "last_error": "", "conflicts": []
+                }]);
+                self.folders.clone()
+            }
+            Cmd::FolderOpen(_) => Value::Null,
+            Cmd::RemoteList(path) => {
+                if path.is_empty() {
+                    json!({ "path": "", "size": 1288490188u64, "free": 4080218931u64, "used": 1288490188u64, "items": [
+                        { "name": "Documents", "path": "Documents", "dir": true, "size": 314572800u64 },
+                        { "name": "ewe", "path": "ewe", "dir": true, "size": 409600 },
+                        { "name": "Photos", "path": "Photos", "dir": true, "size": 943718400u64 },
+                        { "name": "Readme.md", "path": "Readme.md", "dir": false, "size": 1024 }
+                    ]})
+                } else {
+                    json!({ "path": path, "size": 1288490188u64, "free": null, "used": 1288490188u64, "items": [
+                        { "name": "2026", "path": format!("{path}/2026"), "dir": true, "size": 734003200u64 },
+                        { "name": "cover.png", "path": format!("{path}/cover.png"), "dir": false, "size": 204800 }
+                    ]})
+                }
+            }
         }))
     }
 }

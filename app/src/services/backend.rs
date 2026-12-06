@@ -39,6 +39,13 @@ pub enum Cmd {
     RestorePreview,
     RestoreEverything,
     MailStatus,
+    // Folders (phase 2a)
+    FoldersPause(String, bool),
+    /// (key, the conflict copy's path, "mine" | "theirs")
+    FoldersResolve(String, String, String),
+    FoldersTakeover,
+    FolderOpen(String),
+    RemoteList(String),
 }
 
 impl Cmd {
@@ -64,6 +71,12 @@ impl Cmd {
             Cmd::RestorePreview => "restore_preview",
             Cmd::RestoreEverything => "restore_everything",
             Cmd::MailStatus => "mail_status",
+            // Folders (phase 2a)
+            Cmd::FoldersPause(..) => "folders_pause",
+            Cmd::FoldersResolve(..) => "folders_resolve",
+            Cmd::FoldersTakeover => "folders_takeover",
+            Cmd::FolderOpen(_) => "folder_open",
+            Cmd::RemoteList(_) => "remote_list",
         }
     }
 }
@@ -136,5 +149,13 @@ async fn live(svc: Arc<Service>, cmd: Cmd) -> Answer {
         Cmd::RestorePreview => overview::restore_preview(&svc.runner).await,
         Cmd::RestoreEverything => overview::restore_everything(&svc).await,
         Cmd::MailStatus => accounts::mail_status().await,
+        // Folders (phase 2a)
+        Cmd::FoldersPause(key, paused) => folders::folders_pause(&svc.runner, key, paused).await,
+        Cmd::FoldersResolve(key, path, keep) => {
+            folders::folders_resolve(&svc.runner, key, path, keep).await
+        }
+        Cmd::FoldersTakeover => folders::folders_takeover(&svc.runner).await,
+        Cmd::FolderOpen(path) => unit(folders::folder_open(&svc.runner, path).await),
+        Cmd::RemoteList(path) => folders::remote_list(&svc.runner, path).await,
     }
 }
