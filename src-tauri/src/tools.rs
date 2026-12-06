@@ -223,8 +223,8 @@ pub fn ewe_version() -> String {
 /// This computer in the account: the first 16 hex of
 /// sha256("ewe:" + /etc/machine-id) — the SAME derivation as `ewe-remote`
 /// (RFC-009), so the two registries name a computer alike. Not the hostname:
-/// the owner's two machines are both called "emoh" and overwrote each
-/// other's `machines/emoh.json`. Not the raw machine id either (systemd: never
+/// two machines with the same host name overwrote each
+/// other's `machines/<name>.json`. Not the raw machine id either (systemd: never
 /// publish it).
 pub fn machine_id() -> String {
     use sha2::{Digest, Sha256};

@@ -53,7 +53,7 @@ export function install(params) {
   const scene = params.get("scene") || "";
   if (scene === "new") params.set("conflict", "exists");
   const now = Math.floor(Date.now() / 1000);
-  const server = "https://ivo.lv.tab.digital";
+  const server = "https://cloud.example.net";
   const mk = (email, name, host, extra = {}) => ({
     id: "imap:" + email, email, name, host, port: 993, starttls: false, user: email,
     smtp_host: host.replace("imap.", "smtp."), smtp_port: 465, smtp_security: "tls", smtp_user: email, keyring: true, ...extra
@@ -64,9 +64,9 @@ export function install(params) {
       mailParam === "out"
         ? []
         : [
-            mk("scubba@tab.digital", "Scubba", "imap.tab.digital"),
+            mk("sam@example.net", "Sam", "imap.example.net"),
             mk("nino@example.org", "", "imap.example.org", { smtp_port: 587, smtp_security: "starttls" }),
-            ...(mailParam === "many" ? [mk("work@acme.example", "Scubba at Acme", "mail.acme.example", { keyring: false })] : [])
+            ...(mailParam === "many" ? [mk("work@acme.example", "Sam at Acme", "mail.acme.example", { keyring: false })] : [])
           ],
     cloud: signedOut
       ? {
@@ -74,16 +74,16 @@ export function install(params) {
           keyring_locked: params.get("keyring") === "locked", reason: params.get("reason") || ""
         }
       : {
-          ok: true, signed_in: true, offline, server, user: "scubba", login_name: "scubba",
-          display_name: "Scubba", email: "scubba@tab.digital",
+          ok: true, signed_in: true, offline, server, user: "sam", login_name: "sam",
+          display_name: "Sam", email: "sam@example.net",
           quota: { used: 1288490188, total: 5368709120, relative: 24 },
           keyring: true, keyring_state: "ok", keyring_locked: false
         },
     // conflict=newer|mine|exists: the settings-sync conflict states
     sync: {
       ok: true, provider: "nextcloud", server, folder: "ewe", enabled: true, error: null,
-      remote: { id: '"etag"', modifiedTime: iso(120), appProperties: { machine: "emoh" } },
-      remote_machine: params.get("conflict") === "newer" ? "work-pc" : "emoh",
+      remote: { id: '"etag"', modifiedTime: iso(120), appProperties: { machine: "desk-pc" } },
+      remote_machine: params.get("conflict") === "newer" ? "work-pc" : "desk-pc",
       remote_modified: iso(120), recorded_remote_modified: iso(120),
       remote_is_this_machine: params.get("conflict") === "mine" ? true : params.get("conflict") === "newer" ? false : null,
       local_synced_at: params.get("conflict") === "exists" || scene === "first" ? "" : iso(10),
@@ -100,37 +100,37 @@ export function install(params) {
                 ? {
                     key: "Documents|two-way", name: "Documents", state: "error", paused: false, offline: false,
                     pair: { remote: "Documents", local: "~/Documents", mode: "two-way", trigger: "change", interval: 10, exclude: [] },
-                    local_effective: "/home/scubba/Documents", running: false,
+                    local_effective: "/home/sam/Documents", running: false,
                     last_run: now - 300, last_ok: false,
                     last_error:
-                      "11-01 17:02:11:514 [ warning nextcloud.sync.networkjob.put ]: PUT of \"Documents/thesis.pdf\" FINISHED WITH STATUS \"UnknownContentError Server replied \\\"507 Insufficient Storage\\\" to \\\"PUT https://ivo.lv.tab.digital/remote.php/dav/files/scubba/Documents/thesis.pdf\\\"\"\n11-01 17:02:11:520 [ critical nextcloud.sync.engine ]: Insufficient remote storage\n#=#=#=# Syncing changes.",
+                      "11-01 17:02:11:514 [ warning nextcloud.sync.networkjob.put ]: PUT of \"Documents/thesis.pdf\" FINISHED WITH STATUS \"UnknownContentError Server replied \\\"507 Insufficient Storage\\\" to \\\"PUT https://cloud.example.net/remote.php/dav/files/sam/Documents/thesis.pdf\\\"\"\n11-01 17:02:11:520 [ critical nextcloud.sync.engine ]: Insufficient remote storage\n#=#=#=# Syncing changes.",
                     conflicts: []
                   }
                 : {
                     key: "Documents|two-way", name: "Documents", state: offline ? "offline" : "synced", paused: false, offline,
                     pair: { remote: "Documents", local: "~/Documents", mode: "two-way", trigger: "change", interval: 10, exclude: [] },
-                    local_effective: "/home/scubba/Documents", running: false,
+                    local_effective: "/home/sam/Documents", running: false,
                     last_run: now - 120, last_ok: true, last_error: "", conflicts: []
                   },
               {
                 key: "Projects|two-way", name: "Projects", state: "conflict", paused: false, offline: false,
                 pair: { remote: "Projects", local: "~/Projects", mode: "two-way", trigger: "change", interval: 10, exclude: ["node_modules", "target"] },
-                local_effective: "/home/scubba/Projects", running: false,
+                local_effective: "/home/sam/Projects", running: false,
                 last_run: now - 540, last_ok: true, last_error: "",
                 conflicts: conflictFiles
               },
               {
                 key: "Photos|upload", name: "Pictures", state: "paused", paused: true, offline: false,
                 pair: { remote: "Photos", local: "~/Pictures", mode: "upload", trigger: "change", interval: 30, exclude: [] },
-                local_effective: "/home/scubba/Pictures", running: false,
+                local_effective: "/home/sam/Pictures", running: false,
                 last_run: now - 86400, last_ok: true, last_error: "", conflicts: []
               }
             ],
       auto: true, syncing: false, conflicts: nConflicts, errors: params.get("error") === "1" ? 1 : 0, engines: { nextcloudcmd: true, rclone: true },
       app: params.get("app") === "1"
-        ? { running: true, folders: [{ local: "/home/scubba/Nextcloud", remote: "", paused: false, name: "Nextcloud" }] }
+        ? { running: true, folders: [{ local: "/home/sam/Nextcloud", remote: "", paused: false, name: "Nextcloud" }] }
         : { running: false, folders: [] },
-      account_folder: { path: "/home/scubba/Nextcloud", state: params.get("app") === "1" ? "synced" : "mounted" },
+      account_folder: { path: "/home/sam/Nextcloud", state: params.get("app") === "1" ? "synced" : "mounted" },
       takeover: null
     },
     suggestions: [
@@ -143,7 +143,7 @@ export function install(params) {
       params.get("machines") === "0"
         ? []
         : [
-            { id: "a1b2c3d4e5f60718", name: "emoh", last_seen: iso(2), ewe_version: "0.9.23", apps_count: 24 },
+            { id: "a1b2c3d4e5f60718", name: "desk-pc", last_seen: iso(2), ewe_version: "0.9.23", apps_count: 24 },
             { id: "0f1e2d3c4b5a6978", name: "work-pc", last_seen: iso(60 * 26), ewe_version: "0.9.22", apps_count: 6 }
           ]
   };
@@ -172,20 +172,20 @@ export function install(params) {
     keyring_reset: () => ({ ok: true, moved: "", relogin: true }),
     session_logout: () => null,
     conf_sync_status: () => state.sync,
-    conf_push: () => ({ ok: true, machine: "emoh", modified: iso(0), local_synced_at: iso(0) }),
+    conf_push: () => ({ ok: true, machine: "desk-pc", modified: iso(0), local_synced_at: iso(0) }),
     conf_restore: () => ({ ok: true, apps: 3 }),
     conf_get_cmd: ({ key }) => (key === "sync.enabled" ? true : key === "sync.folders" ? [] : null),
     conf_set_cmd: () => null,
     shell_poke_cmd: () => null,
     machines_list: () => state.machines,
     machines_write: () => null,
-    this_machine: () => ({ id: "a1b2c3d4e5f60718", name: "emoh", ewe_version: "0.9.23", apps_count: 24 }),
+    this_machine: () => ({ id: "a1b2c3d4e5f60718", name: "desk-pc", ewe_version: "0.9.23", apps_count: 24 }),
     folders_list: () => state.folders,
     folders_set: ({ pairs }) => {
       state.folders.pairs = pairs.map((p) => ({
         key: `${String(p.remote || "").replace(/^\/+|\/+$/g, "")}|${p.mode}`, pair: p,
         name: String(p.local).replace(/\/+$/, "").split("/").pop(), state: "syncing", paused: false, offline: false,
-        local_effective: String(p.local).replace(/^~/, "/home/scubba"), running: true,
+        local_effective: String(p.local).replace(/^~/, "/home/sam"), running: true,
         last_run: 0, last_ok: false, last_error: "", conflicts: []
       }));
       state.folders.conflicts = 0;
@@ -204,7 +204,7 @@ export function install(params) {
       state.folders.pairs = [{
         key: "|two-way", name: "Nextcloud", state: "syncing", paused: false, offline: false,
         pair: { remote: "", local: "~/Nextcloud", mode: "two-way", trigger: "change", interval: 10, exclude: [], hidden: true },
-        local_effective: "/home/scubba/Nextcloud", running: true, last_run: 0, last_ok: false, last_error: "", conflicts: []
+        local_effective: "/home/sam/Nextcloud", running: true, last_run: 0, last_ok: false, last_error: "", conflicts: []
       }];
       return state.folders;
     },
@@ -236,14 +236,14 @@ export function install(params) {
     open_safe: () => null,
     sync_everything: () => ({ ok: true, action: "none" }),
     restore_preview: () => ({
-      exists: true, machine: "emoh", mine: false, modified: iso(60 * 5),
+      exists: true, machine: "desk-pc", mine: false, modified: iso(60 * 5),
       folders: [
         { name: "Documents", local: "~/Documents", remote: "Documents", mode: "two-way", size: 314572800 },
         { name: "Projects", local: "~/Projects", remote: "Projects", mode: "two-way", size: 1825361100 }
       ],
       apps: 24, browser: true, safe: true, scheme: "ewe-dark"
     }),
-    restore_everything: () => ({ ok: true, apps: 24, folders: 2, machine: "emoh" }),
+    restore_everything: () => ({ ok: true, apps: 24, folders: 2, machine: "desk-pc" }),
     after_sign_in: () => null,
     after_sign_out: () => null,
     folders_resolve: ({ key }) => {
@@ -293,14 +293,14 @@ export function install(params) {
       ok: true,
       unread: 2,
       list: [
-        { id: "1", account: "imap:scubba@tab.digital", from: "Nextcloud <no-reply@tab.digital>", subject: "Your app password was used", unread: true },
-        { id: "2", account: "imap:scubba@tab.digital", from: "Arch <security@archlinux.org>", subject: "[arch-security] Advisory ASA-202609-1", unread: true }
+        { id: "1", account: "imap:sam@example.net", from: "Nextcloud <no-reply@example.net>", subject: "Your app password was used", unread: true },
+        { id: "2", account: "imap:sam@example.net", from: "Arch <security@archlinux.org>", subject: "[arch-security] Advisory ASA-202609-1", unread: true }
       ]
     }),
     google_client_info: () =>
       params.get("google") === "out"
-        ? { path: "/home/scubba/.config/ewe/oauth-client.json", exists: false, valid: false }
-        : { path: "/home/scubba/.config/ewe/oauth-client.json", exists: true, valid: true },
+        ? { path: "/home/sam/.config/ewe/oauth-client.json", exists: false, valid: false }
+        : { path: "/home/sam/.config/ewe/oauth-client.json", exists: true, valid: true },
     // `&gmail=read` = signed in with the read-only Gmail permission
     google_status: () =>
       params.get("google") === "out"
@@ -309,7 +309,7 @@ export function install(params) {
             ok: true, configured: true, signed_in: true, mail_state: "ok", mail_unread: 3,
             mail: params.get("gmail") === "read" ? "read" : "full",
             scopes: ["openid", "email", "profile"],
-            profile: { name: "Scubba", email: "macharashvili786@gmail.com" }
+            profile: { name: "Sam", email: "sam@example.net" }
           },
     google_login: () => ({ ok: true }),
     google_logout: () => ({ ok: true })
