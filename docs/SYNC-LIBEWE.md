@@ -68,7 +68,7 @@ back end stays; the page (`src/*.svelte`, `app.css`, `components.css`, `tokens.c
 | `~/.config/gtk-3.0/bookmarks` | rw | a bookmark per connected folder that is not a user folder; only ewe-sync's own are ever removed |
 | `~/.config/ewe-browser/sync/status.json` | r | ewe browser's sync state |
 | `~/.config/Nextcloud/nextcloud.cfg`, autostart entries | r (moved on takeover) | the Nextcloud app's folders |
-| app state | rw | **changes**: WebKit's localStorage (`ewe-sync.restoreDismissed`, `ewe-sync.startDismissed`) becomes `$XDG_STATE_HOME/<app id>/overview.json`; the window's size `window.json` (libewe) |
+| app state | rw | **changes**: WebKit's localStorage (`ewe-sync.restoreDismissed`, `ewe-sync.startDismissed`) becomes `$XDG_STATE_HOME/<app id>/overview.json`, (`ewe-sync.lastServer`, `ewe-sync.lastUser`) `account.json` — an address and a name, never a password; the window's size `window.json` (libewe) |
 
 **The account and the keyring**
 
@@ -138,8 +138,16 @@ view/rail.rs         side_nav with toned counts + the footer (who, state line) +
 view/overview.rs     Overview, every state
 view/machines.rs     Computers
 view/pending.rs      the phase-2 panes' headers (Folders, Settings & apps, Account, Mail, Google)
+machine.rs           Settings & apps (2b): state, machine::Msg / Ask / Step, update, answers
+account.rs           Account (2b): state (the form; the password only until it is sent),
+                     account::Msg / Ask / Step, the sign-in and sign-out, account.json
+view/machine.rs      Settings & apps, every state, the restore dialog; the parts both 2b
+                     panes draw the page's way (well with the page's own dividers, kv_row,
+                     alert with a body and wrapping actions, the ghost danger button)
+view/account.rs      Account, every state, the sign-out dialog
 tests/ui.rs          the window under ewe::test
 tests/narrow.rs      the < 480px tier, the browser alert's tooltip (phase 2d)
+tests/account.rs     Settings & apps and Account under ewe::test
 ```
 
 ## What is new underneath
@@ -380,3 +388,61 @@ Each addition is opt-in or invisible where it fits: the gallery goldens did not 
   tooltip; 8 tests in `tests/narrow.rs`. Shots at 420 and 600 (and 1280: nothing moved) beside
   0.18's in both themes match but for "Known differences" (the scratchpad's
   `sync-port/p2-narrow/side2/`).
+- 2026-12-06: **phase 2b built** on `sync/account` (off `feat/sync-libewe`): **Settings &
+  apps** (this computer; the backup and the last sync here; the two-computers decision — use
+  the account's copy / keep this computer's (`conf_push --force`); the settings error with
+  Details or Open Account; Back up this computer / Sync now; Auto-sync; Restore… and its
+  dialog, Restoring…) and **Account** (who, where and how much room; Sign out… and its
+  dialog, then `after_sign_out`; signed out: access revoked, the keyring alerts with Reset
+  the keyring → Sign out of the desktop now, the sign-in card — server, name, password, or
+  the browser with `login-url` Open / Copy and Cancel — then `after_sign_in` and Overview;
+  the providers). Pieces: `machine.rs` / `account.rs` (state, one `Message`, `Ask` and
+  `ShotStep` variant each), `view/machine.rs` / `view/account.rs`, the Cmds `cloud_login`,
+  `cloud_logout`, `keyring_reset`, `session_logout`, `after_sign_in`, `after_sign_out`,
+  `conf_restore` as one block (and their mock answers: devmock.js's, `login=wrong`, and a
+  sign-in or sign-out really changes the mock's account), `model::Busy::{SignIn, SignOut}`,
+  `ThisMachine::ewe_version`. The password is typed into the pane's state only, goes to
+  ewe-cloud's stdin as `backend::Secret` (its `Debug` says `Secret(…)`, its bytes are zeroed
+  when it drops; `account::Msg::Password` and `Account` print no password) and is cleared
+  once the sign-in worked; ewe-cloud keeps the app password in the keyring, nothing else is
+  written. Scenes (any of them narrow with `--shot-width=420`; shot narrow: `machine`,
+  `machine-newer`, `account`, `account-out`, `account-keyring`): `machine`,
+  `machine-newer`, `machine-exists`, `machine-mine`, `machine-error`, `machine-details`,
+  `machine-noprovider`, `machine-first`, `machine-out`, `machine-loading`, `machine-restore`,
+  `machine-newer-restore`, `machine-restoring`, `machine-backing`, `account`, `account-out`,
+  `account-keyring`, `account-unavailable`, `account-refused`, `account-revoked`,
+  `account-offline`, `account-signout`, `account-signingout`, `account-reset`,
+  `account-empty`, `account-wrong`, `account-signing`, `account-browser`. 0.18 references for
+  the states phase 0 had none of come from the same recipe plus a JS step that types into the
+  form (the scratchpad's `sync-port/p2-account/tools/webshot2.py`, `ref/`); every scene beside
+  0.18 in both themes (`p2-account/side/`) matches but for the differences below. 22 tests in
+  `tests/account.rs` (fields, Enter, buttons, both dialogs and Esc, the answers, the mock) +
+  unit tests in `machine.rs` / `account.rs`.
+  - **Shared files touched**: `app.rs` (the hooks: fields, `new`, `demo` reads this computer
+    signed out too, `go`/`on_show`/`activate` ask `this_machine` on Settings & apps, `init`
+    loads `account.json`, the `update`/`answered`/`Shot` arms, `scene()` — the `machine` and
+    `account` lines moved into the 2b block; `ask`/`say`/`refresh` are `pub(crate)`),
+    `view/mod.rs` (the dialog layer: `toaster(modal(app_shell, dialog))` — a dialog dims the
+    rail too and toasts stay above it, the page's z-order), `style.rs` (**the group header
+    sits at the content's edge**: 0.18's `.ewe-section` has no padding, phase 1 drew every
+    group header on every pane 7px right of 0.18's), `model.rs`, `lib.rs`, the blocks in
+    `backend.rs` / `mock.rs`.
+  - **Differences left**: the restore dialog gives the primary button the focus and Enter
+    restores (libewe's `dialog`; 0.18's Dialog.svelte focused Cancel in every dialog), and a
+    dialog's autofocused button shows its ring at once (0.18's only after a key); the error
+    log is not selectable; below 480px the page keeps 24px sides (phase 2d), rows keep their
+    trail on the line (no row of these panes wraps at 420px in 0.18 either: the text's 168px
+    basis fits); phase 1's wells and alerts 2px shorter and the overline's tracking (iced has
+    no letter-spacing). In the references the tab.digital provider reads "example.net" (the
+    phase-0 scrub replaced it); `machine-loading`'s 0.18 rail lost its Folders count because
+    0.18's refresh waited on the never-answered `conf_sync_status` (the mock, not the app).
+  - **libewe wants** (app-side copies for now, in `view/machine.rs`): `InlineAlert` with a
+    body under its description (the error log) and wrapping actions (`.ewe-alert__actions {
+    flex-wrap }`, iced's `Row::wrap`); a confirmation `Dialog` that is not danger but gives
+    Cancel the focus and leaves Enter alone; a primary `Button` that is off *and* shows a
+    spinner (0.18's `<button disabled>` Signing in…; `loading` keeps the variant's look); a
+    ghost button in `danger` (Sign out…); selectable mono text for logs.
+  - **Gotchas**: `Pinned::app` consumes the pin — a test that draws twice pins twice
+    (`test::dark().app(..)`); WebKit reference steps race the page's mount — type and click
+    from 1.4 s on; `cargo fmt` after a change, and never commit the `Cargo.lock` the local
+    libewe patch rewrites (its `source` lines go).

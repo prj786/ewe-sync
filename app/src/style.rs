@@ -17,11 +17,12 @@ use ewe::widget::{column, container, list, text};
 
 use crate::app::Message;
 
-/// A group's heading: the overline, 8px in, at the bottom of a control-sm box.
+/// A group's heading: the overline at the content's edge (`.ewe-section` has
+/// no padding; 0.18 draws it at the page title's x), at the bottom of a
+/// control-sm box.
 pub fn group_header<'a>(title: impl Into<String>) -> Element<'a, Message> {
     let s = ewe::theme::tokens().size;
     container(styled(Type::Overline, title.into()).class(TextClass::Muted))
-        .padding(Padding::from([0.0, s.space_s]))
         .height(s.control_sm)
         .align_bottom(s.control_sm)
         .width(Length::Fill)

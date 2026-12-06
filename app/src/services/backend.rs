@@ -39,6 +39,20 @@ pub enum Cmd {
     RestorePreview,
     RestoreEverything,
     MailStatus,
+    // ── Settings & apps, Account (phase 2b) ──
+    /// `cloud_login`: no user and password = the browser flow (Login Flow
+    /// v2); with both, the password goes to ewe-cloud on stdin
+    CloudLogin {
+        server: String,
+        user: Option<String>,
+        password: Option<Secret>,
+    },
+    CloudLogout,
+    KeyringReset,
+    SessionLogout,
+    AfterSignIn,
+    AfterSignOut,
+    ConfRestore,
 }
 
 impl Cmd {
@@ -64,6 +78,13 @@ impl Cmd {
             Cmd::RestorePreview => "restore_preview",
             Cmd::RestoreEverything => "restore_everything",
             Cmd::MailStatus => "mail_status",
+            Cmd::CloudLogin { .. } => "cloud_login",
+            Cmd::CloudLogout => "cloud_logout",
+            Cmd::KeyringReset => "keyring_reset",
+            Cmd::SessionLogout => "session_logout",
+            Cmd::AfterSignIn => "after_sign_in",
+            Cmd::AfterSignOut => "after_sign_out",
+            Cmd::ConfRestore => "conf_restore",
         }
     }
 }
@@ -136,5 +157,48 @@ async fn live(svc: Arc<Service>, cmd: Cmd) -> Answer {
         Cmd::RestorePreview => overview::restore_preview(&svc.runner).await,
         Cmd::RestoreEverything => overview::restore_everything(&svc).await,
         Cmd::MailStatus => accounts::mail_status().await,
+        Cmd::CloudLogin {
+            server,
+            user,
+            password,
+        } => cloud::cloud_login(&svc.emit, server, user, password.map(Secret::reveal)).await,
+        Cmd::CloudLogout => cloud::cloud_logout().await,
+        Cmd::KeyringReset => cloud::keyring_reset().await,
+        Cmd::SessionLogout => unit(cloud::session_logout().await),
+        Cmd::AfterSignIn => unit(overview::after_sign_in(&svc).await),
+        Cmd::AfterSignOut => unit(overview::after_sign_out(&svc).await),
+        Cmd::ConfRestore => cloud::conf_restore().await,
+    }
+}
+
+/// A password on its way to ewe-cloud's stdin (Account's sign-in): never
+/// printed (`Debug` says `Secret(…)`), its bytes zeroed when it goes. It is
+/// never written anywhere but the tool's stdin (rule 2: secrets live in the
+/// keyring, which ewe-cloud fills with the app password it gets back).
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(s: impl Into<String>) -> Secret {
+        Secret(s.into())
+    }
+    /// The words, for the one place that sends them.
+    pub fn reveal(mut self) -> String {
+        std::mem::take(&mut self.0)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(…)")
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        std::mem::take(&mut self.0).into_bytes().fill(0);
     }
 }

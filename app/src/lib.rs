@@ -14,7 +14,9 @@
 //! Words are English only, copied verbatim from the Svelte page, which had no
 //! other language: no Fluent catalogue until ewe Sync gets a second language.
 
+pub mod account;
 pub mod app;
+pub mod machine;
 pub mod model;
 pub mod services;
 pub mod style;

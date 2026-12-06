@@ -226,6 +226,9 @@ impl Mock {
         if self.params.get("slow") == Some(cmd.name()) {
             return None;
         }
+        if let Some(v) = self.account_answer(cmd) {
+            return Some(Ok(v));
+        }
         let p = &self.params;
         Some(Ok(match cmd {
             Cmd::CloudStatus => self.cloud.clone(),
@@ -299,7 +302,57 @@ impl Mock {
                 json!({ "ok": true, "apps": 24, "folders": 2, "machine": "desk-pc" })
             }
             Cmd::MailStatus => json!({ "ok": true, "configured": true, "count": 2 }),
+            // answered above (`account_answer`)
+            Cmd::CloudLogin { .. }
+            | Cmd::CloudLogout
+            | Cmd::KeyringReset
+            | Cmd::SessionLogout
+            | Cmd::AfterSignIn
+            | Cmd::AfterSignOut
+            | Cmd::ConfRestore => Value::Null,
         }))
+    }
+
+    // ── Settings & apps, Account (phase 2b) ─────────────────────────────────
+
+    /// The sign-in, sign-out and restore commands, as devmock.js answers them
+    /// (`login=wrong`: a password sign-in is refused and points at the
+    /// browser) — except that the account really changes: a sign-in signs
+    /// the mock in and a sign-out signs it out, so the next refresh shows it.
+    fn account_answer(&mut self, cmd: &Cmd) -> Option<Value> {
+        // the account as the same query reads it, signed in or out
+        let cloud_as = |params: &Params, signed_in: bool| {
+            let mut q = params.clone();
+            if signed_in {
+                q.0.remove("state");
+            } else {
+                q.0.insert("state".into(), "out".into());
+            }
+            Mock::new(q).cloud
+        };
+        Some(match cmd {
+            Cmd::CloudLogin { password, .. } => {
+                if self.params.is("login", "wrong") && password.is_some() {
+                    json!({
+                        "ok": false, "error": "unauthorized", "browser": true,
+                        "message": "Nextcloud didn't accept that username and password. If your account uses two-step verification or single sign-on, sign in with the browser instead."
+                    })
+                } else {
+                    self.cloud = cloud_as(&self.params, true);
+                    let mut r = self.cloud.clone();
+                    r["ok"] = json!(true);
+                    r
+                }
+            }
+            Cmd::CloudLogout => {
+                self.cloud = cloud_as(&self.params, false);
+                json!({ "ok": true, "revoked": true })
+            }
+            Cmd::KeyringReset => json!({ "ok": true, "moved": "", "relogin": true }),
+            Cmd::SessionLogout | Cmd::AfterSignIn | Cmd::AfterSignOut => Value::Null,
+            Cmd::ConfRestore => json!({ "ok": true, "apps": 3 }),
+            _ => return None,
+        })
     }
 }
 

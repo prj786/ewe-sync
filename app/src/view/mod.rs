@@ -1,6 +1,8 @@
 //! The window: the rail (Side navigation) and the pane (App shell), the
 //! toasts over both — App.svelte's `.ewe-appwin`.
 
+pub mod account;
+pub mod machine;
 pub mod machines;
 pub mod overview;
 pub mod pending;
@@ -8,7 +10,7 @@ pub mod rail;
 
 use ewe::app::Core;
 use ewe::prelude::*;
-use ewe::widget::{RAIL_COMPACT_BELOW, app_shell, container, toaster};
+use ewe::widget::{RAIL_COMPACT_BELOW, app_shell, container, modal, toaster};
 
 use crate::app::{Message, Pane, SyncApp};
 
@@ -29,10 +31,15 @@ pub fn window<'a>(app: &'a SyncApp, core: &'a Core) -> Element<'a, Message> {
     let content: Element<'a, Message> = match app.pane {
         Pane::Overview => overview::view(app, w),
         Pane::Machines => machines::view(app, w),
+        Pane::Machine => machine::view(app, w),
+        Pane::Account => account::view(app, w),
         p => pending::view(p, app.signed_in()),
     };
+    // a dialog dims the whole window, the rail too; toasts stay above it
+    // (the page's z-order: scrim 40, dialog 50, toasts 60)
+    let dialog = machine::dialog(app).or_else(|| account::dialog(app));
     let shell = toaster(
-        app_shell(rail::view(app, compact), content),
+        modal(app_shell(rail::view(app, compact), content), dialog),
         &app.toasts,
         Message::Toast,
     );
