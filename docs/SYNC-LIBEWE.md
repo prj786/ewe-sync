@@ -417,7 +417,7 @@ tests, clippy and fmt green, the gallery goldens 32 of 34 (the two `focus-*` as 
 
 ## Known differences (final, phase 3)
 
-Every scene beside 0.18 in both themes (phase 3: 89 scenes × 2, the scratchpad's
+Every scene beside 0.18 in both themes (phase 3: 85 scenes and 22 narrow ones × 2 themes, the scratchpad's
 `sync-port/p3/side/`) matches but for these. The phase-2 lists below are kept as they were
 written; this is the one that holds.
 
@@ -549,7 +549,7 @@ pad by their border, so they match):
 
 The four phase-2 branches merged by the lead (f6ba69f), then on this branch:
 
-- **Parity**: every `--shot=` scene (`app::scene()`, 85 then 87 with the two passive ones) in
+- **Parity**: every `--shot=` scene (`app::scene()`, 83, then 85 with the two passive ones) in
   both themes, plus the 22 narrow ones with references (`narrow420-*`, `narrow600-*`), shot from
   a `fast` build in sealed-off cage (`scratchpad/sync-port/p3/tools/shots.sh`; no stub was
   called by any scene) and looked at beside its 0.18 reference (`p3/ref/` = phase 0's `ref/`
@@ -724,7 +724,7 @@ browser's `ewe-sync.ts`, ewe Settings (`--pane`); the files under `~/.local/stat
 ## Status
 
 - 2026-12-06: **phase 3 integrated** on `int/sync-phase2` (merge f6ba69f + the commits after it;
-  libewe `feat/sync-port` 6851dec, 449149a): parity of 87 scenes × 2 themes + 22 narrow ones
+  libewe `feat/sync-port` 6851dec, 449149a): parity of 85 scenes + 22 narrow ones × 2 themes (214 shots)
   beside 0.18 (`scratchpad/sync-port/p3/side/`), the narrow tier on every pane, Mail's menu
   end-aligned, the sign-in card in the pane's colour, the password no longer in clear while
   signing in; panes that let go of what they held (`go`/`leave`), the window closed and opened
