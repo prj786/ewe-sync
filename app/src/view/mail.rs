@@ -215,16 +215,8 @@ fn form_sheet<'a>(f: &'a Form, working: bool) -> Sheet<'a, Message> {
                 ),
         );
     }
-    // libewe draws a disabled field's value as plain text, `secure` or not:
-    // while the sign-in runs the passwords show as dots
-    let shown = |p: &crate::mail::Secret| {
-        if open {
-            p.expose().to_string()
-        } else {
-            "•".repeat(p.expose().chars().count())
-        }
-    };
-    let mut password = text_field("", shown(&f.password))
+    // while the sign-in runs the field is off and still shows dots (libewe)
+    let mut password = text_field("", f.password.expose())
         .label("Password")
         .secure(true)
         .id(PASSWORD_FIELD)
@@ -308,7 +300,7 @@ fn form_sheet<'a>(f: &'a Form, working: bool) -> Sheet<'a, Message> {
                 .on_input_maybe(open.then_some(|v| mail(Msg::SmtpUser(v)))),
         );
         sh = sh.push(
-            text_field("Same as above", shown(&f.smtp_password))
+            text_field("Same as above", f.smtp_password.expose())
                 .label("Outgoing password")
                 .secure(true)
                 .helper("Only if the outgoing server wants a different one.")

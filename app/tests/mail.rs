@@ -294,6 +294,13 @@ fn a_sign_in_closes_the_sheet_or_says_why_not() {
     }
     up(&mut app, Message::Mail(Msg::Save));
     assert!(app.mail.working);
+    {
+        // signing in: the field is off and shows dots, never the password
+        let core = test::core::<SyncApp>();
+        let mut ui = test::dark().app(&app, &core);
+        assert!(!ui.has_text("pw"));
+        assert!(ui.has_text("\u{2022}\u{2022}"));
+    }
     // the outgoing server said no: the servers open, the words show
     mail_answer(
         &mut app,

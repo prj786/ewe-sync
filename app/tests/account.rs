@@ -471,7 +471,14 @@ fn a_password_sign_in_then_overview() {
     }
     assert_eq!(app.busy, Busy::SignIn);
     assert_eq!(app.account.prefs.last_server, "https://cloud.example.net");
-    assert!(test::dark().app(&app, &core).has_text("Signing in…"));
+    {
+        let mut ui = test::dark().app(&app, &core);
+        assert!(ui.has_text("Signing in…"));
+        // the field is off while it is sent, and still shows dots (phase 3:
+        // the words showed in clear)
+        assert!(!ui.has_text("not-a-real-password"), "the password in clear");
+        assert!(ui.has_text(&"\u{2022}".repeat("not-a-real-password".len())));
+    }
     // refused: the server's words under the password, the browser hinted
     let _ = app.update(
         &core,
