@@ -58,7 +58,7 @@
   async function choose() {
     try {
       const home = String(pair.local || "~").startsWith("/") ? pair.local : undefined;
-      const picked = window.__EWE_SYNC_MOCK__ ? "/home/scubba/Work" : await chooseFolder({ directory: true, defaultPath: home, title: "Choose a folder to keep in your account" });
+      const picked = window.__EWE_SYNC_MOCK__ ? "/home/sam/Work" : await chooseFolder({ directory: true, defaultPath: home, title: "Choose a folder to keep in your account" });
       if (picked) setLocal(String(picked).replace(/^\/home\/[^/]+(?=\/|$)/, "~"));
     } catch {
       /* the chooser was closed */
