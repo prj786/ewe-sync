@@ -18,9 +18,7 @@ jobs:
     steps:
       - name: Install build dependencies
         run: |
-          pacman -Syu --noconfirm --needed \
-            git nodejs npm rust openssl pkgconf github-cli \
-            webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg
+          pacman -Syu --noconfirm --needed git rust pkgconf github-cli
 
       - name: Check out the tag
         uses: actions/checkout@v4

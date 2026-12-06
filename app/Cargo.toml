@@ -1,7 +1,7 @@
 [package]
-name = "ewe-sync-next"
-version = "0.18.0-beta"
-description = "ewe Sync on libewe — the ewe account app (docs/SYNC-LIBEWE.md)"
+name = "ewe-sync"
+version = "0.19.0-beta"
+description = "ewe Sync — the ewe account app, on libewe (docs/SYNC-LIBEWE.md)"
 authors = ["scubba"]
 license = "MIT"
 edition = "2024"
@@ -11,11 +11,9 @@ rust-version = "1.90"
 name = "ewe_sync"
 path = "src/lib.rs"
 
-# Until the switch (docs/SYNC-LIBEWE.md, phase 4) the libewe app lives beside the
-# Tauri one under another name: binary = app id = StartupWMClass = `ewe-sync-next`.
-# At the switch it becomes `ewe-sync`.
+# binary = app id = StartupWMClass = `ewe-sync` (the shell focuses it by class)
 [[bin]]
-name = "ewe-sync-next"
+name = "ewe-sync"
 path = "src/main.rs"
 
 [dependencies]

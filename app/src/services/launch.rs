@@ -1,5 +1,5 @@
-//! The launch flags, the contract of the old app (src-tauri lib.rs and
-//! overview.rs `parse_deep_link`), plus the shot flags:
+//! The launch flags, the contract the Tauri app (0.18 and before: lib.rs and
+//! overview.rs `parse_deep_link`) set and callers keep, plus the shot flags:
 //!
 //! - `--hidden` — the autostart unit: no window, the bar feed and the folder
 //!   runner only (ignored when a pane or a folder is asked for)

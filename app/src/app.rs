@@ -1098,8 +1098,7 @@ pub fn nav(counts: &[(&'static str, usize, model::Tone)]) -> Vec<NavGroup<Pane>>
 
 impl App for SyncApp {
     type Message = Message;
-    // until the switch (phase 4) the libewe app lives beside the Tauri one
-    const ID: &'static str = "ewe-sync-next";
+    const ID: &'static str = "ewe-sync";
     const NAME: &'static str = "ewe Sync";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
@@ -1145,14 +1144,15 @@ impl App for SyncApp {
         let start = Task::perform(
             sync_core::rt::run(async {
                 let svc = Service::new(events::emitter());
-                if let Some(pid) = crate::services::guard::other_ewe_sync() {
+                if let Some(pid) = crate::services::guard::older_ewe_sync() {
                     eprintln!(
-                        "ewe-sync-next: ewe Sync is already running (pid {pid}); this one reads, its folder runner stays off"
+                        "ewe-sync: an older ewe Sync still runs (pid {pid}) until the session ends; this one reads, its folder runner stays off"
                     );
+                    crate::services::guard::note_older();
                     svc.stay_passive();
                 } else if !svc.start() {
                     eprintln!(
-                        "ewe-sync-next: another process runs the folders; this one reads, its runner stays off"
+                        "ewe-sync: another process runs the folders; this one reads, its runner stays off"
                     );
                 }
                 svc

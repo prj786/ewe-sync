@@ -68,11 +68,15 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
 
     let mut first = true;
     if app.passive() {
-        p = p.push(
+        p = p.push(if crate::services::guard::older_running() {
+            inline_alert(Tone::Info, "ewe Sync was updated").description(
+                "The version from before the update keeps your folders until you log out. Log out and back in to finish; until then this window only shows them.",
+            )
+        } else {
             inline_alert(Tone::Info, "Another ewe Sync keeps these folders").description(
                 "It is already running on this computer. Add, change and sync folders there; this window only shows them.",
-            ),
-        );
+            )
+        });
         first = false;
     }
     if !app_folders.is_empty() {

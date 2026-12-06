@@ -1,13 +1,13 @@
 //! ewe Sync's back end, with no UI toolkit (docs/SYNC-LIBEWE.md).
 //!
-//! Moved out of the Tauri app's `src-tauri/src` as it was: the account
+//! Moved out of the Tauri app (0.18's `src-tauri/src`) as it was: the account
 //! (`cloud`), the one file and the machine registry, the folder runner
 //! (`folders`, `remote`, `ncapp`), what the account carries (`overview`), the
 //! other accounts (`accounts`), the bar's state machine (`bar`) and the ewe
 //! tools it drives (`tools`). Nothing here knows a window: what the Tauri app
 //! emitted as events goes through an [`Emit`] callback, and every background
-//! task runs on this crate's own runtime ([`rt`]), so the same code serves the
-//! Tauri app (until the switch) and the libewe app.
+//! task runs on this crate's own runtime ([`rt`]), whichever toolkit calls
+//! (iced's executor, a notification's thread).
 
 pub mod accounts;
 pub mod bar;

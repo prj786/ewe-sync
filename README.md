@@ -117,23 +117,26 @@ Nothing needs root; there is no privileged helper.
 
 ## Build
 
+ewe Sync is a native Wayland app on [libewe](https://github.com/prj786/libewe),
+ewe's toolkit (it was a Tauri app until 0.18; docs/SYNC-LIBEWE.md tells the
+port). One cargo workspace: `crates/sync-core` is the back end with no UI
+toolkit, `app/` the window.
+
 ```bash
-npm install
-npm run tauri dev
+cargo run -p ewe-sync                    # the real back end
+cargo run -p ewe-sync -- --mock=state=out # canned answers (the dev mock), nothing real
 ```
 
-Arch package: `makepkg -si` (the PKGBUILD is the packaging path; Tauri has
-no pacman bundler). `options=(!lto)` and `npm run tauri build -- --no-bundle`
-are load-bearing — see Komble's PKGBUILD for why.
+Arch package: `makepkg -si`. `options=(!lto)` is load-bearing (ring's
+assembly under makepkg's C LTO; Rust LTO stays on in `Cargo.toml`).
 
 `ewe-sync --hidden` starts without a window (the autostart unit does this).
-The window — and with it the WebKit page — exists only while it is on
-screen: it is built when something asks for it and destroyed when it is
-closed, while the process (the folder runner, the bar's state machine) lives
-for the session. The bar's sync glyph is fed from Rust (`src-tauri/src/bar.rs`:
-the account and the one file every 2 minutes, folders by event, Sync now
-while it runs), so a hidden ewe-sync costs about the Rust side alone
-(~100 MB less than when a hidden page did this, 0.16.2);
+The window exists only while it is on screen: it is built when something
+asks for it and freed when it is closed, while the process (the folder
+runner, the bar's state machine) lives for the session. The bar's sync glyph
+is fed from Rust (`crates/sync-core/src/bar.rs`: the account and the one file
+every 2 minutes, folders by event, Sync now while it runs), so a hidden
+ewe-sync costs about 9 MB;
 `ewe-sync --pane <overview|folders|machine|machines|account|mail|google>`
 opens the window on a pane; `ewe-sync --add-folder <path>` opens Folders with
 that folder ready to add (ewe browser's "Keep in your account…"); both reach
@@ -158,7 +161,7 @@ podman, the `nextcloud:stable` image, `nextcloudcmd` or a built binary.
 `tests/smoke.sh` starts the mock Nextcloud from prj786/ewe, signs in with
 `ewe-cloud` against it in a sandboxed `XDG_*` home, and — when a built
 `ewe-sync` is available — runs `ewe-sync --check` against that state.
-Without the binary it still builds the frontend and checks the tools.
+Without the binary it still checks the tools.
 
 ## Licence
 

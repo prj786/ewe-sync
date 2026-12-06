@@ -619,10 +619,20 @@ fn go_remote(app: &mut SyncApp, path: String) -> Task<Message> {
     call(app, Cmd::RemoteList(path.clone()), Ask::Remote(t, path))
 }
 
+/// What a change answers while the ewe Sync from before the update still
+/// keeps the folders (`services::guard`).
+pub const UPDATING: &str =
+    "ewe Sync was updated. Log out and back in to finish, then change your folders.";
+
 pub fn update(app: &mut SyncApp, core: &Core, msg: Msg) -> Task<Message> {
     let _ = core;
     if app.passive() && writes(&msg) {
-        app.say(sync_core::folders::PASSIVE, Say::Warning, None);
+        let why = if crate::services::guard::older_running() {
+            UPDATING
+        } else {
+            sync_core::folders::PASSIVE
+        };
+        app.say(why, Say::Warning, None);
         return Task::none();
     }
     match msg {

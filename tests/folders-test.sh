@@ -70,5 +70,4 @@ else
     echo "skip nextcloudcmd two-way run (nextcloudcmd is not installed on this host)"
 fi
 
-npm run build >/dev/null 2>&1 && ok "frontend builds" || fail "frontend build"
 echo "ALL PASS"

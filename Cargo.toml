@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
   "crates/sync-core",
-  "src-tauri",
   "app",
 ]
 
@@ -13,8 +12,8 @@ members = [
 [patch.crates-io]
 iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "60830c325c3b17438c210daee5a537fb5f70fb68" }
 
-# The release profile of the Tauri app until 0.18 (src-tauri/Cargo.toml), now the
-# workspace's: profiles in a member manifest are ignored.
+# The release profile (the Tauri app's until 0.18; profiles in a member manifest
+# are ignored, so it lives here).
 [profile.release]
 codegen-units = 1
 lto = true

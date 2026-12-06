@@ -1,4 +1,4 @@
-//! ewe Sync on libewe. `ewe-sync-next --version` prints JSON (libewe);
+//! ewe Sync on libewe. `ewe-sync --version` prints JSON (libewe);
 //! `--status` and `--check` print theirs and exit before any window code runs,
 //! as the Tauri app did. See docs/SYNC-LIBEWE.md for the flags and scenes.
 

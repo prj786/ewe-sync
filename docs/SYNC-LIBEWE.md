@@ -91,21 +91,17 @@ back end stays; the page (`src/*.svelte`, `app.css`, `components.css`, `tokens.c
 ## Layout
 
 ```
-Cargo.toml           one cargo workspace (resolver 2), one Cargo.lock (the old src-tauri one:
-                     no locked version moved, tauri stays 2.11.5 for the npm pin), one target/;
-                     the release profile; [patch.crates-io] iced_tiny_skia = libewe's at the
-                     pinned rev
+Cargo.toml           one cargo workspace (resolver 2), one Cargo.lock, one target/; the release
+                     profile; [patch.crates-io] iced_tiny_skia = libewe's at the pinned rev
 crates/sync-core     ewe-sync-core (lib sync_core): the back end, no UI toolkit — tools, cloud,
                      folders (the runner), remote (WebDAV), ncapp, overview, accounts, bar (the
                      bar's state machine), events (`Emit`), rt (its own tokio runtime), and
                      `Service` (bar + runner, the resident half)
-src-tauri            the Tauri app until the switch: commands.rs (thin wrappers, the page's
-                     command and argument names), page.rs (the page's theme and deep link),
-                     tray.rs, pointer.rs, crash.rs
-app                  the libewe app: package and binary `ewe-sync-next`, App::ID
-                     "ewe-sync-next" until the switch (then `ewe-sync`); libewe from git,
-                     pinned by rev (both lines of app/Cargo.toml)
-src/, index.html …   the Svelte page (the spec) until the switch
+app                  the app: package, binary and App::ID `ewe-sync` (since the switch, 0.19;
+                     `ewe-sync-next` before); libewe from git, pinned by rev (both lines of
+                     app/Cargo.toml)
+packaging/           the desktop entry, the user unit, the SVG and its PNGs (icons/hicolor),
+                     the font licences (licenses/: Geist, Lucide — libewe embeds both)
 scripts/shot.sh      a sealed-off headless shot of either build (below)
 scripts/perf.sh      start-up to painted + PSS of either build, back to back
 ```
@@ -187,9 +183,11 @@ tests/panes.rs       across panes (phase 3): what a pane left lets go of, Esc's 
   another process holds it, and stays **passive** (`Service::stay_passive`, phase 3): the
   runner reads the list and the keeping process's state file, installs no triggers, runs and
   writes nothing (every change refuses with `folders::PASSIVE`, the window's actions are off),
-  and the bar is muted. Until the switch, `ewe-sync-next` also looks for a running `ewe-sync`
-  that keeps the same state folder (0.18 takes no lock; a one-shot `--status`/`--check`/
-  `--version` does not count) and then stays passive too.
+  and the bar is muted. ewe Sync also looks for a running `ewe-sync` of another build that
+  keeps the same state folder (`services/guard.rs`: 0.18 takes no lock, and after `pacman -Syu`
+  its resident process runs on until the session ends; a one-shot `--status`/`--check`/
+  `--version` does not count, nor a process of this same file) and then stays passive too,
+  saying to log out to finish the update.
 - **Events** (`sync_core::events`): what the Tauri app emitted (`folders-status`, `login-url`,
   `google-consent-url`) and the conflict notification's "open" (`show`) go through an `Emit`
   callback; the Tauri app turns them into page events, the libewe app into messages.
@@ -276,12 +274,12 @@ starts the real back end; `--mock=<devmock query>` does the same for any state;
 `--shot-width=` / `--shot-height=` lay the root out at that size (cage's output is 1280 × 720).
 
 ```sh
-cargo build --release -p ewe-sync-next
+cargo build --release -p ewe-sync
 for v in dark light; do for scene in overview overview-out overview-needs overview-offline overview-new \
     overview-first overview-syncing overview-toast machines machines-empty machines-out machines-loading; do
-  SHOT_WAIT=2.5 scripts/shot.sh target/release/ewe-sync-next $F/theme-$v $F/new/$scene-$v.png --shot=$scene
+  SHOT_WAIT=2.5 scripts/shot.sh target/release/ewe-sync $F/theme-$v $F/new/$scene-$v.png --shot=$scene
 done; done
-scripts/shot.sh target/release/ewe-sync-next $F/theme-dark $F/new/narrow600-overview-dark.png --shot=overview --shot-width=600
+scripts/shot.sh target/release/ewe-sync $F/theme-dark $F/new/narrow600-overview-dark.png --shot=overview --shot-width=600
 ```
 
 Narrow scenes are the same scenes at `--shot-width=420` (the < 480px tier) or `600` (the
@@ -619,7 +617,7 @@ Gotchas met:
 - A shared libewe check and a perf run compete for the CPU: run perf alone (load < 2) and keep
   compiles for after.
 
-## Phase 4: the switch — what changes (not done; when the owner says)
+## Phase 4: the switch — what changed (done 2026-12-06, 0.19.0-beta)
 
 **libewe first.** Merge `feat/sync-port` (ff7990f + 6851dec + 449149a) into libewe main and
 push; pin that rev in `app/Cargo.toml` (both `libewe` lines) and the root `[patch.crates-io]
@@ -635,8 +633,14 @@ ewe-sync` with the network-fetched libewe, then commit the `Cargo.lock` it write
 - the Tauri app: `src-tauri/` (Cargo.toml, build.rs, tauri.conf.json, capabilities/, gen/,
   icons/, src/{lib,main,commands,page,tray,pointer,crash}.rs) and its entry in the root
   `Cargo.toml` `members`; the Cargo.lock loses tauri and WebKit's crates
-- `app/src/services/guard.rs` and its call in `app.rs` `init` (every ewe-sync then takes the
-  runner lock, which says the same for any process however it was started)
+- ~~`app/src/services/guard.rs`~~ **kept, narrowed** (the switch found it): after the update a
+  person's 0.18 resident still runs until they log out, and it takes no runner lock, so a 0.19
+  window opened before then would run a second folder runner. The guard now counts only an
+  `ewe-sync` of another file (`/proc/<pid>/exe`'s inode is not ours — an update writes a new
+  file); a process of this build never turns another passive (a second launch that has not
+  handed over yet must not), the lock and the single instance answer for those. The window
+  says "ewe Sync was updated — log out and back in to finish" (`guard::older_running`). It can
+  go once no 0.18 can still be running.
 - the CI step "Tauri npm and Rust versions agree", "Frontend", node setup and the apt packages
   (`libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`)
 

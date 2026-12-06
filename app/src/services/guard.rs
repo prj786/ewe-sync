@@ -1,19 +1,37 @@
-//! Until the switch (docs/SYNC-LIBEWE.md, phase 4) `ewe-sync-next` can be
-//! started on a desktop where the installed ewe Sync already runs, and the
-//! installed one (0.18 and before) takes no runner lock. Two folder runners
-//! on the same folders would run the sync engine twice at once, so the new
-//! app looks for a running `ewe-sync` first and, finding one, starts no
-//! runner of its own (`Service::stay_passive`: its window still reads
-//! everything) — one that keeps the same state folder: a sealed-off shot's
-//! process beside the person's session keeps nothing of theirs. This file goes at the switch: then every ewe Sync takes the
-//! runner lock, which says the same thing for any process however it was
-//! started.
+//! An ewe Sync from before 0.19 (the Tauri app) takes no runner lock, and an
+//! update replaces the file on disk but not the process: after `pacman -Syu`
+//! 0.18's resident `ewe-sync --hidden` keeps the folders until the session
+//! ends. Two folder runners on the same folders would run the sync engine twice
+//! at once, so ewe Sync looks for a running `ewe-sync` of another build first
+//! and, finding one, starts no runner of its own (`Service::stay_passive`: its
+//! window still reads everything, and says to log out to finish the update) —
+//! one that keeps the same state folder: a sealed-off shot's process beside the
+//! person's session keeps nothing of theirs. A process of this same build is
+//! not one: the runner lock and the single instance answer for it (a second
+//! launch that has not handed over yet must not turn the first one passive).
+//! It can go once no 0.18 can still be running.
 
-/// The pid of another running ewe Sync (the Tauri `ewe-sync` or another
-/// `ewe-sync-next`) that keeps the folders, if there is one. A one-shot run
-/// (`--status`, `--check`, `--version`: support, ewe browser, a login
-/// script) prints and exits, keeps nothing and is not one.
-pub fn other_ewe_sync() -> Option<u32> {
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static OLDER: AtomicBool = AtomicBool::new(false);
+
+/// This process found an older ewe Sync keeping the folders (the window says
+/// so: log out and back in to finish the update).
+pub fn note_older() {
+    OLDER.store(true, Ordering::Relaxed);
+}
+
+/// Whether [`note_older`] was called: this window only reads until the
+/// session ends.
+pub fn older_running() -> bool {
+    OLDER.load(Ordering::Relaxed)
+}
+
+/// The pid of a running ewe Sync of another build (0.18's Tauri app, still
+/// running after the update) that keeps the folders, if there is one. A
+/// one-shot run (`--status`, `--check`, `--version`: support, ewe browser, a
+/// login script) prints and exits, keeps nothing and is not one.
+pub fn older_ewe_sync() -> Option<u32> {
     let me = std::process::id();
     let rd = std::fs::read_dir("/proc").ok()?;
     for e in rd.flatten() {
@@ -27,7 +45,7 @@ pub fn other_ewe_sync() -> Option<u32> {
         let Ok(comm) = std::fs::read_to_string(e.path().join("comm")) else {
             continue;
         };
-        if !matches!(comm.trim(), "ewe-sync" | "ewe-sync-next") {
+        if comm.trim() != "ewe-sync" {
             continue;
         }
         let Ok(raw) = std::fs::read(e.path().join("cmdline")) else {
@@ -45,12 +63,31 @@ pub fn other_ewe_sync() -> Option<u32> {
         // shot or test beside the person's session): only one that keeps
         // the same state folder counts. Unreadable, it counts.
         let mine = sync_core::tools::state_dir();
-        match std::fs::read(e.path().join("environ")) {
-            Ok(env) if state_dir_of(&env).is_some_and(|theirs| theirs != mine) => continue,
-            _ => return Some(pid),
+        if let Ok(env) = std::fs::read(e.path().join("environ"))
+            && state_dir_of(&env).is_some_and(|theirs| theirs != mine)
+        {
+            continue;
         }
+        if runs_my_binary(pid) {
+            continue;
+        }
+        return Some(pid);
     }
     None
+}
+
+/// Whether process `pid` runs the very file this process runs (the same
+/// inode: an update writes a new file, and `/proc/<pid>/exe` of a process
+/// started before it still points at the old one). Unreadable, it does not.
+pub fn runs_my_binary(pid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(mine), Ok(theirs)) = (
+        std::fs::metadata("/proc/self/exe"),
+        std::fs::metadata(format!("/proc/{pid}/exe")),
+    ) else {
+        return false;
+    };
+    (mine.dev(), mine.ino()) == (theirs.dev(), theirs.ino())
 }
 
 /// The `~/.local/state/ewe` a process with this environment (`/proc/<pid>/
@@ -80,7 +117,7 @@ pub fn keeps_folders(argv: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{keeps_folders, state_dir_of};
+    use super::{keeps_folders, runs_my_binary, state_dir_of};
     use std::path::PathBuf;
 
     #[test]
@@ -111,11 +148,27 @@ mod tests {
         assert!(keeps_folders(&argv(&["ewe-sync", "--pane", "folders"])));
         assert!(!keeps_folders(&argv(&["ewe-sync", "--status"])));
         assert!(!keeps_folders(&argv(&["/usr/bin/ewe-sync", "--check"])));
-        assert!(!keeps_folders(&argv(&["ewe-sync-next", "--version"])));
+        assert!(!keeps_folders(&argv(&["ewe-sync", "--version"])));
         // a folder that happens to be named like a flag is a value, not a flag
         assert!(keeps_folders(&argv(&[
             "ewe-sync",
             "--add-folder=/home/u/--status"
         ])));
+    }
+
+    #[test]
+    fn another_build_is_another_file() {
+        // this test binary is "this build"; `sleep` is another file
+        assert!(runs_my_binary(std::process::id()));
+        let mut other = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let same = runs_my_binary(other.id());
+        let _ = other.kill();
+        let _ = other.wait();
+        assert!(!same);
+        // a pid that is gone reads as nothing
+        assert!(!runs_my_binary(u32::MAX));
     }
 }
