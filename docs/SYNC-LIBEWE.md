@@ -266,7 +266,7 @@ Raw runs: the scratchpad's `sync-port/perf/*.log`. The first mock run painted at
 mock's SVG avatar was rasterised with `load_system_fonts()` (every system font scanned on the
 worker, ~500 ms); `services/avatar.rs` now loads libewe's embedded faces only.
 
-## libewe changes (branch `feat/sync-port` off libewe main `60830c3`, worktree `.wt/libewe-sync`)
+## libewe changes (branch `feat/sync-port` off libewe main `60830c3`, worktree `.wt/libewe-sync`, commit `6102170`, local)
 
 The app builds against it through a local, uncommitted `.cargo/config.toml`
 (`[patch."https://github.com/prj786/libewe"] libewe = { path = … }`); app/Cargo.toml pins main
@@ -283,6 +283,10 @@ The app builds against it through a local, uncommitted `.cargo/config.toml`
 - **Avatar**: `Avatar::px(side)` — a side between the steps (the account row's 40px
   `control-xl`); the initials take the next step's font.
 - **Meter**: `Meter::bare()` — the track alone (the account row's free-space meter).
+
+Checked on the branch: libewe's tests pass, clippy and fmt clean, the gallery goldens 32 of 34
+match — the two focus shots differ on this box with libewe main's own sources too (the focus
+page's Japanese line takes the machine's fallback face, libewe AGENTS.md).
 
 ### Gaps found, not changed (for the lead)
 
