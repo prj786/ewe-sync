@@ -359,7 +359,7 @@ devmock's again), `style.rs` (`group_header` is flush with its well, as `.ewe-se
 pane's overlines move 8px left, matching 0.18).
 
 **libewe** (branch `feat/sync-folders` off `feat/sync-port`, worktree `.wt/libewe-folders`,
-local): `Sheet::on_back(_maybe)` (a back arrow before the title; Esc steps back; the close
+commit `9babd97`, local; tests, clippy and the goldens as on `feat/sync-port`): `Sheet::on_back(_maybe)` (a back arrow before the title; Esc steps back; the close
 button still closes) and `Sheet::footer_start` (a note at the footer's start: "4.1 GB free");
 `Placement::BelowEnd` + `MenuLayer::placement` (a row's ⋯ menu end-aligned under its button,
 as Menu.svelte placed it); `Textarea::mono`. Additive; anchor tests for `BelowEnd`.
