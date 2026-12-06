@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use sync_core::folders::Pair;
 use sync_core::{Event, Service};
 
+use crate::folders::Shot as FolderShot;
 use crate::model::{
     self, Browser, Busy, Cloud, Folders, Machine, Preview, Safe, Suggestion, ThisMachine,
 };
@@ -130,6 +131,51 @@ pub fn scene(name: &str) -> Option<(Pane, &'static str, Option<ShotStep>)> {
         "machines-out" => (Pane::Machines, "state=out", None),
         "machines-loading" => (Pane::Machines, "slow=machines_list", None),
         "folders" => (Pane::Folders, "", None),
+        // Folders (phase 2a): the reference recipe's states and clicks
+        "folders-error" => (Pane::Folders, "error=1", None),
+        "folders-app" => (Pane::Folders, "app=1", None),
+        "folders-empty" => (Pane::Folders, "scene=first", None),
+        "folders-out" => (Pane::Folders, "state=out", None),
+        "folders-conflicts" => (Pane::Folders, "conflicts=5", None),
+        "folders-menu" => (Pane::Folders, "", Some(ShotStep::Folders(FolderShot::Menu))),
+        "folders-add" => (Pane::Folders, "", Some(ShotStep::Folders(FolderShot::Add))),
+        "folders-stop" => (Pane::Folders, "", Some(ShotStep::Folders(FolderShot::Stop))),
+        "folders-conflicts-all" => (
+            Pane::Folders,
+            "conflicts=5",
+            Some(ShotStep::Folders(FolderShot::AllFiles)),
+        ),
+        "folders-details" => (
+            Pane::Folders,
+            "error=1",
+            Some(ShotStep::Folders(FolderShot::Details)),
+        ),
+        "folders-takeover" => (
+            Pane::Folders,
+            "app=1",
+            Some(ShotStep::Folders(FolderShot::Takeover)),
+        ),
+        "folders-change" => (
+            Pane::Folders,
+            "",
+            Some(ShotStep::Folders(FolderShot::Change)),
+        ),
+        "folders-more" => (Pane::Folders, "", Some(ShotStep::Folders(FolderShot::More))),
+        "folders-browse" => (
+            Pane::Folders,
+            "",
+            Some(ShotStep::Folders(FolderShot::Browse)),
+        ),
+        "folders-browse-in" => (
+            Pane::Folders,
+            "",
+            Some(ShotStep::Folders(FolderShot::BrowseIn)),
+        ),
+        "folders-addfolder" => (
+            Pane::Folders,
+            "",
+            Some(ShotStep::Folders(FolderShot::AddFolder)),
+        ),
         // ── Mail and Google (phase 2c) ──
         "mail" => (Pane::Mail, "", None),
         "mail-empty" => (Pane::Mail, "mail=out", None),
@@ -267,6 +313,8 @@ pub enum ShotStep {
     Account(crate::account::Step),
     Mail(mail::Shot),
     Google(google::Shot),
+    /// A Folders click (phase 2a).
+    Folders(FolderShot),
 }
 
 fn mail_step(s: mail::Shot) -> Option<ShotStep> {
@@ -368,6 +416,8 @@ pub enum Message {
     Mail(mail::Msg),
     /// The Google pane (`crate::google`).
     Google(google::Msg),
+    /// The Folders pane (phase 2a): its own messages.
+    Folders(crate::folders::Msg),
 }
 
 pub struct SyncApp {
@@ -409,6 +459,8 @@ pub struct SyncApp {
     pub account: crate::account::Account,
     pub mail: mail::MailPane,
     pub google: google::GooglePane,
+    /// the Folders pane's own state (phase 2a)
+    pub folders_page: crate::folders::State,
 }
 
 impl SyncApp {
@@ -446,6 +498,7 @@ impl SyncApp {
             account: Default::default(),
             mail: mail::MailPane::default(),
             google: google::GooglePane::default(),
+            folders_page: crate::folders::State::default(),
         }
     }
 
@@ -518,7 +571,7 @@ impl SyncApp {
     }
 
     /// Rebuild the rail's counts after anything they read changed.
-    fn renav(&mut self) {
+    pub(crate) fn renav(&mut self) {
         let counts = model::nav_counts(&self.needs());
         self.nav = nav(&counts);
     }
@@ -946,6 +999,9 @@ impl SyncApp {
         if !was_shown {
             tasks.push(self.accounts_entered(None));
         }
+        if self.pane == Pane::Folders {
+            tasks.push(crate::folders::shown(self));
+        }
         Task::batch(tasks)
     }
 
@@ -953,6 +1009,9 @@ impl SyncApp {
         let was = std::mem::replace(&mut self.pane, pane);
         if pane == Pane::Machine {
             return self.machine_enter();
+        }
+        if pane == Pane::Folders {
+            return crate::folders::shown(self);
         }
         if pane == Pane::Machines && self.signed_in() && !self.machines_loaded {
             return self.load_machines();
@@ -1099,7 +1158,12 @@ impl App for SyncApp {
                     if let Some(p) = ev.payload["pane"].as_str().and_then(Pane::from_id) {
                         self.pane = p;
                     }
-                    core.open_main_window()
+                    let folders = if self.pane == Pane::Folders && self.shown {
+                        crate::folders::shown(self)
+                    } else {
+                        Task::none()
+                    };
+                    Task::batch([core.open_main_window(), folders])
                 }
                 _ => Task::none(),
             },
@@ -1206,11 +1270,13 @@ impl App for SyncApp {
                 ShotStep::Account(s) => self.account_shot(core, s),
                 ShotStep::Mail(s) => self.mail_shot(s),
                 ShotStep::Google(s) => self.google_shot(s),
+                ShotStep::Folders(s) => crate::folders::shot(self, core, s),
             },
             Message::Machine(m) => self.machine_update(m),
             Message::Account(m) => self.account_update(m),
             Message::Mail(m) => self.mail_update(m),
             Message::Google(m) => self.google_update(m),
+            Message::Folders(m) => crate::folders::update(self, core, m),
         }
     }
 
@@ -1259,6 +1325,9 @@ impl App for SyncApp {
         }
         if self.pane == Pane::Machine && self.shown {
             return self.machine_enter();
+        }
+        if self.pane == Pane::Folders && self.shown {
+            return crate::folders::shown(self);
         }
         if self.pane == Pane::Machines && self.shown {
             Task::batch([self.load_machines(), accounts])

@@ -365,6 +365,87 @@ Each addition is opt-in or invisible where it fits: the gallery goldens did not 
   actions), the welcome and first-computer cards' `accent-subtle` outline, Overview's cards
   on `surface-overlay`, the signed-out rail avatar on the accent wash.
 
+## Phase 2a: Folders (branch `sync/folders`)
+
+The Folders pane, every state of Folders.svelte, FolderForm.svelte and RemotePicker.svelte:
+
+```
+folders.rs           the pane's State (sheet, menus, dialogs, suggestions + sizes, details,
+                     all files), folders::Msg (ONE variant in the app's Message), its own Ask,
+                     update + answered, `shown()` (the page's onMount: list + suggestions, a
+                     waiting --add-folder, Overview's "Choose a copy"/"See details" focus),
+                     the --shot= steps (folders::Shot), demo(), and the words (tildePath,
+                     conflictInfo with its date, subline, the state badges, kind icons)
+view/folders.rs      the page: Nextcloud-app alert, the list (rows, ⋯ menus through menu_at,
+                     conflicts / errors under their row), Suggested + the whole account, the
+                     note; `question()` (Stop syncing / Take over dialogs), `sheet()`
+view/folder_form.rs  the add / change sheet and the account picker step
+view/layout.rs       two CSS layouts iced lacks: `auto_grid` (repeat(auto-fill, minmax(..,1fr))
+                     with stretched rows: Suggested) and `trail_wrap` (a row's flex-wrap below
+                     480px: the trail drops under the text when the text would get < 168px)
+tests/folders.rs     16 tests under ewe::test (every click, field, key and answer)
+```
+
+Back end: `Cmd::{FoldersPause, FoldersResolve, FoldersTakeover, FolderOpen, RemoteList}` (live:
+sync-core's functions; mock: devmock.js's handlers). The local folder chooser is
+`ewe::dialog::open_folder` (the portal; the mock answers `/home/sam/Work` as the devmock did).
+
+Scenes (`--shot=`): `folders`, `folders-error`, `folders-app`, `folders-empty`, `folders-out`,
+`folders-conflicts` (`conflicts=5`), `folders-menu` (Projects ⋯), `folders-add`, `folders-stop`
+(Documents → Stop syncing…), `folders-conflicts-all` (Show all 5), `folders-details`
+(Documents' Details), `folders-takeover` (the dialog), `folders-change` (Projects → Change…),
+`folders-more` (Add → More options), `folders-browse` / `folders-browse-in` (Add → Browse… →
+Documents), `folders-addfolder` (`--add-folder /home/sam/Work`); narrow with `--shot-width=600`
+/ `420`. Extra 0.18 references for the states phase 0 lacked were taken with the same webshot
+recipe (the scratchpad's `sync-port/p2-folders/ref/`, queries in `p2-folders/scenes.tsv`;
+phase 0's `folders-stop` click had missed — `.ewe-menu__item--danger` is the selector).
+
+Shared files the merge must know: `app.rs` (the scene block, `ShotStep::Folders`,
+`Message::Folders`, `SyncApp::folders_page`, `say`/`renav` now `pub(crate)`, `folders::shown`
+called from `on_show`, `go`, `activate` and the `show` event), `view/mod.rs` (the window's layers:
+`modal(toaster(with_sheet(shell, sheet)), question)` with one match arm per pane — the other
+panes add theirs), `model.rs` (`Folders::engines`), `backend.rs` / `mock.rs` (one block each;
+the mock's suggestions now leave out connected folders, and Documents' engine words are the
+devmock's again), `style.rs` (`group_header` is flush with its well, as `.ewe-section` is: every
+pane's overlines move 8px left, matching 0.18).
+
+**libewe** (branch `feat/sync-folders` off `feat/sync-port`, worktree `.wt/libewe-folders`,
+commit `9babd97`, local; tests, clippy and the goldens as on `feat/sync-port`): `Sheet::on_back(_maybe)` (a back arrow before the title; Esc steps back; the close
+button still closes) and `Sheet::footer_start` (a note at the footer's start: "4.1 GB free");
+`Placement::BelowEnd` + `MenuLayer::placement` (a row's ⋯ menu end-aligned under its button,
+as Menu.svelte placed it); `Textarea::mono`. Additive; anchor tests for `BelowEnd`.
+
+Gotchas met:
+
+- `tokio::time::sleep(d)` built outside the back end's runtime panics ("no reactor running"),
+  even when passed to `rt::run`: build it inside (`rt::run(async move { sleep(d).await })`).
+- A cell with `.height(Fill)` laid out under an infinite max height is infinitely tall (a click
+  then says "not visible: y inf"); and iced's flex cannot stretch Fill-height children of a
+  Shrink row inside a scrollable (the cross axis is compressed to 0). `auto_grid` lays a row
+  out twice: natural heights, then every cell at the tallest.
+- `ewe::test`'s pin is consumed by `.app()` and holds the scheme lock: build every view of a
+  test with `test::dark().app(..)` (holding a pin and taking another deadlocks).
+- `click_text` takes the first match: words the page and the sheet both show ("Documents") hit
+  the page under the sheet; click words only the sheet shows.
+- iced draws a text input's placeholder in the input's font; 0.18's `.ewe-mono::placeholder` is
+  sans, so the path fields and Skip turn mono once they hold a value.
+
+Known differences (2a), beyond phase 1's (wells and alerts 2px shorter — the suggestion cards
+pad by their border, so they match):
+
+- Below 480px the page keeps 24px sides (0.18: 16px; phase 2d), so at 420px Pictures' trail
+  drops under its text where 0.18 keeps it on the line, and alert titles wrap a word earlier.
+- The ⋯ button is not drawn hovered while its menu is open.
+- Dialogs (libewe's card): the first focus shows its ring; the take-over dialog focuses Take
+  over and Enter confirms, where 0.18 focused Cancel in every dialog (for the owner: the card
+  or the page).
+- "Optional" beside Skip (libewe's field props; 0.18: "optional"); mono fields keep the body
+  size (0.18's `.ewe-mono` is 13px); the sheet's back and close buttons are 28px (0.18: 24px).
+- The Details log is Geist Mono xs; the 0.18 reference drew a wider fallback mono in cage, so
+  its lines break elsewhere.
+- Overview's "See details" scrolls the folder's alert just into view (`focus::to`); 0.18
+  centred it.
+
 ## Status
 
 - 2026-12-06: phase 0 — plan, contract inventory, reference shots of 0.18 (36 scenes × 2
@@ -496,3 +577,10 @@ Each addition is opt-in or invisible where it fits: the gallery goldens did not 
     an inline alert without a title; a step dot outside a Step indicator; **a disabled
     `TextField` draws its value as plain text even when `secure`** (the sheet shows dots
     itself while signing in — fix in libewe)
+- 2026-12-06: **phase 2a built** on `sync/folders` (needs libewe `feat/sync-folders`, see
+  "Phase 2a"): the Folders pane in every state — list, states, ⋯ menus, conflicts (one, many,
+  all), errors with Details, the Nextcloud-app alert and take-over dialog, Stop syncing, Suggested
+  and the whole account, the add / change sheet with the portal chooser, the account picker,
+  Keep in step and More options, `--add-folder`, the narrow rows; 18 scenes, side by side with
+  0.18 in both themes (20 × 2 shots), matching but for "Known differences (2a)"; 16 tests in
+  `tests/folders.rs` + 4 in `folders.rs`.

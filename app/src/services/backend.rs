@@ -66,6 +66,13 @@ pub enum Cmd {
     GoogleLogout,
     /// the Google profile's picture (an https URL) as a `data:` URL
     GooglePicture(String),
+    // Folders (phase 2a)
+    FoldersPause(String, bool),
+    /// (key, the conflict copy's path, "mine" | "theirs")
+    FoldersResolve(String, String, String),
+    FoldersTakeover,
+    FolderOpen(String),
+    RemoteList(String),
 }
 
 impl Cmd {
@@ -108,6 +115,12 @@ impl Cmd {
             Cmd::GoogleLogin => "google_login",
             Cmd::GoogleLogout => "google_logout",
             Cmd::GooglePicture(_) => "google_picture",
+            // Folders (phase 2a)
+            Cmd::FoldersPause(..) => "folders_pause",
+            Cmd::FoldersResolve(..) => "folders_resolve",
+            Cmd::FoldersTakeover => "folders_takeover",
+            Cmd::FolderOpen(_) => "folder_open",
+            Cmd::RemoteList(_) => "remote_list",
         }
     }
 }
@@ -213,6 +226,14 @@ async fn live(svc: Arc<Service>, cmd: Cmd) -> Answer {
         Cmd::GoogleLogin => accounts::google_login(&svc.emit).await,
         Cmd::GoogleLogout => accounts::google_logout().await,
         Cmd::GooglePicture(url) => accounts::google_picture(url).await,
+        // Folders (phase 2a)
+        Cmd::FoldersPause(key, paused) => folders::folders_pause(&svc.runner, key, paused).await,
+        Cmd::FoldersResolve(key, path, keep) => {
+            folders::folders_resolve(&svc.runner, key, path, keep).await
+        }
+        Cmd::FoldersTakeover => folders::folders_takeover(&svc.runner).await,
+        Cmd::FolderOpen(path) => unit(folders::folder_open(&svc.runner, path).await),
+        Cmd::RemoteList(path) => folders::remote_list(&svc.runner, path).await,
     }
 }
 
