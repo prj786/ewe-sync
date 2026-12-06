@@ -119,25 +119,39 @@ lib.rs               the modules; English only (the page had no other language):
                      catalogue until ewe Sync gets a second language
 app.rs               SyncApp (the App): Pane, Message, Ask (what an answer answers), update,
                      subscription, activate, window_opened/closed, start_hidden, the --shot=
-                     scenes (`scene()`), SyncApp::demo (tests, previews)
+                     scenes (`scene()`), SyncApp::demo (tests, previews); `go` (every change
+                     of pane) and `leave` (what a pane left lets go of, phase 3); `passive()`
 model.rs             the back end's answers as types (Cloud, Folders, Browser, Safe, Machine…)
                      and stores.js in Rust: attention (Need), nav_counts, status_line,
                      folder_error, settings_error, fmt_bytes, fmt_time, Overview's row words
 style.rs             the page's own rules libewe draws otherwise (group header in its own
                      letters, the rows' extra 2px, the secondary trail, the note) and the
                      narrow tier (`narrow`, `page`, `row`; `accent_outline`, phase 2d)
-services/backend.rs  Cmd (one per page command) → Live (sync-core on its runtime) or Mock
+services/backend.rs  Cmd (one per page command) → Live (sync-core on its runtime) or Mock;
+                     `Backend::passive`; `Secret` and `forget` (a password zeroed when it goes)
 services/mock.rs     devmock.js in Rust (the same query parameters), scrubbed of real data
-services/events.rs   the back end's Emit → one channel → Message::Event
+services/events.rs   the back end's Emit → one channel → Message::Event (the receiver goes
+                     back to the bus when its stream ends)
 services/launch.rs   the flags (the old parse_deep_link + the shot flags)
 services/avatar.rs   the account's picture: data: URL → pixels on a worker (PNG/JPEG/GIF/WebP/SVG)
-services/guard.rs    until the switch: is the installed ewe-sync already running?
+services/guard.rs    until the switch: does another ewe-sync keep this state folder's folders
+                     (not a one-shot --status/--check/--version, not another home's)?
 services/trim.rs     malloc_trim 3 s after the window closes
-view/mod.rs          app_shell(rail, pane) + toaster; --shot-width/height root
+view/mod.rs          the window's layers: toaster(modal(with_sheet(app_shell(rail, pane), the
+                     pane's sheet), the pane's dialog)); --shot-width/height root
 view/rail.rs         side_nav with toned counts + the footer (who, state line) + the version
 view/overview.rs     Overview, every state
 view/machines.rs     Computers
-view/pending.rs      the phase-2 panes' headers (Folders, Settings & apps, Account, Mail, Google)
+folders.rs           Folders (2a): state, folders::Msg / Ask / Shot, update, answers, `shown`,
+                     `leave`, the --add-folder sheet, the words
+view/folders.rs      the Folders page, its ⋯ menus (menu_at, end-aligned), questions, sheet
+view/folder_form.rs  the add / change sheet and the account picker step
+view/layout.rs       auto_grid (`.suggest`'s CSS grid)
+mail.rs, google.rs   Mail and Google (2c): state, Msg / Ask / Shot, update, answers
+view/mail.rs         Mail, the add/change sheet, the remove dialog
+view/google.rs       Google
+view/accounts.rs     what Mail and Google draw alike (a group with a header action, `line` —
+                     a row with any element as description —, kv, step_dot, info_note)
 machine.rs           Settings & apps (2b): state, machine::Msg / Ask / Step, update, answers
 account.rs           Account (2b): state (the form; the password only until it is sent),
                      account::Msg / Ask / Step, the sign-in and sign-out, account.json
@@ -148,6 +162,10 @@ view/account.rs      Account, every state, the sign-out dialog
 tests/ui.rs          the window under ewe::test
 tests/narrow.rs      the < 480px tier, the browser alert's tooltip (phase 2d)
 tests/account.rs     Settings & apps and Account under ewe::test
+tests/folders.rs     Folders (2a); tests/mail.rs Mail and Google (2c)
+tests/panes.rs       across panes (phase 3): what a pane left lets go of, Esc's order, the
+                     deep links, a second launch hidden, the window closed and opened, a
+                     window that only reads, Start syncing before the list is read
 ```
 
 ## What is new underneath
@@ -166,8 +184,12 @@ tests/account.rs     Settings & apps and Account under ewe::test
   the state file, so it is built in a task too (`Message::Started`), never in `init`.
 - **One folder runner per user.** `Service::start` takes an exclusive lock on
   `~/.local/state/ewe/ewe-sync.lock` (held until the process ends) and starts nothing when
-  another process holds it. Until the switch, `ewe-sync-next` also looks for a running
-  `ewe-sync` (0.18 takes no lock) and then starts no runner of its own: its window still reads.
+  another process holds it, and stays **passive** (`Service::stay_passive`, phase 3): the
+  runner reads the list and the keeping process's state file, installs no triggers, runs and
+  writes nothing (every change refuses with `folders::PASSIVE`, the window's actions are off),
+  and the bar is muted. Until the switch, `ewe-sync-next` also looks for a running `ewe-sync`
+  that keeps the same state folder (0.18 takes no lock; a one-shot `--status`/`--check`/
+  `--version` does not count) and then stays passive too.
 - **Events** (`sync_core::events`): what the Tauri app emitted (`folders-status`, `login-url`,
   `google-consent-url`) and the conflict notification's "open" (`show`) go through an `Emit`
   callback; the Tauri app turns them into page events, the libewe app into messages.
@@ -189,14 +211,18 @@ How to add a pane's piece (phase 2): a `Cmd` in `services/backend.rs` (and its m
 `services/mock.rs`, devmock.js's), an `Ask` + its arm in `SyncApp::answered`, the state in
 `SyncApp`, the view in `view/<pane>.rs`, words verbatim from the `.svelte` file, a scene in
 `app::scene()` matching the reference recipe, a test in `tests/ui.rs`. Dialogs: libewe
-`dialog()` / `alert_dialog()` in `modal(..)` around the shell in `view/mod.rs`; sheets:
-`with_sheet(..)`; menus: `menu_button(..)`. The narrow tier (phase 2d): build the pane's page
+`dialog()` / `alert_dialog()` in `modal(..)` around the shell in `view/mod.rs` (a pane's
+dialog function returns `None` unless its pane is up); sheets: `with_sheet(..)`; menus:
+`menu_button(..).placement(Placement::BelowEnd)` for a row's ⋯. What the pane holds for the
+moment (a sheet, a dialog, a menu, a typed password) is dropped in `SyncApp::leave` when
+another pane comes up or the window closes — 0.18 unmounted the pane; never change
+`app.pane` directly, call `go(pane)` (it runs `leave` and the pane's read on entry). The narrow tier (phase 2d): build the pane's page
 with `style::page(w)` and its settings rows with `style::row(title, w)` (it wraps title and
 description and, below 480px, drops a wide trailing part under the text), where `w` is the
 width `view::window` already computes (`view::width`: the window's, or `--shot-width`) —
 pass it in the pane's arm, as `machines::view(app, w)` does. Alerts wrap their actions by
 themselves; cards in the pane say `card().in_pane(true)` (`surface-overlay`, the page's
-`.ewe-appwin__pane .ewe-card`).
+`.ewe-appwin__pane .ewe-card`). Every pane does since phase 3.
 
 ## Shots
 
@@ -270,7 +296,34 @@ Scenes phase 1 answers: `overview`, `overview-out`, `overview-needs`, `overview-
 `machines-out`, `machines-loading`; the phase-2 panes answer `folders`, `machine`, `account`,
 `mail`, `google` with their headers only.
 
-## Measured (phase 1, 2026-12-06 — release, headless cage, dev box)
+## Measured (phase 3, 2026-12-06 — release, headless cage, dev box, merged branch)
+
+`scripts/perf.sh`, 7 runs per line, each in a fresh sealed-off home (signed out; `scripts/
+stubs.sh` stands in for qs, the engines and ewe-cloud/auth/mail, ewe-conf from /usr/bin reads
+the empty home), the installed `/usr/bin/ewe-sync` 0.18.0beta-1 and the libewe release build
+(`ewe-sync-next` at 07ab2b4, libewe `feat/sync-port` 6851dec) back to back, old then new per line
+(`scratchpad/sync-port/p3/tools/perf-all.sh`). Load average 1.2–1.9 for the window series,
+2.3–4.6 for the PSS-only ones. "Painted" = the first screen grab equal to the last one; PSS =
+the app and every process it started (WebKit's for 0.18), read 4 s after the launch (`--hidden`:
+6 s; the tour: 3 s after it).
+
+|                                                                    | 0.18 (Tauri + WebKit) | libewe (tiny-skia)  |
+| ------------------------------------------------------------------ | --------------------- | ------------------- |
+| start-up to painted, the window (median of 7, two series)          | 481 ms / 492 ms       | **131 ms / 133 ms** |
+| PSS with the window (0.18: app 147 + WebProcess 160 + Network 19)  | 317 MB                | **21–22 MB**        |
+| PSS resident, `--hidden`, no window                                | 28 MB                 | **9 MB**            |
+| PSS after visiting every pane (Ctrl+1 … Ctrl+7, then Overview)     | 328 MB                | **23 MB**           |
+| binary                                                             | 8.4 MB + WebKit, GTK  | **18.1 MB**         |
+
+The libewe binary links libc, libm and libgcc_s only; at run time it opens libwayland-client and
+libxkbcommon (and libX11/libxcb: winit's X11 probing) — the package's `depends` ("Phase 4").
+
+Raw runs: the scratchpad's `sync-port/p3/perf/*.log`. 0.18's PSS is higher than phase 1's
+209 MB for the same binary (its own process alone is 147 MB here); phase 1 let the real
+ewe-cloud/auth/mail read the empty home where this run stubs them, and the cause was not looked
+into. The libewe numbers match phase 1's (20 MB, 8 MB).
+
+### Measured (phase 1, 2026-12-06 — release, headless cage, dev box)
 
 `scripts/perf.sh` for both builds, back to back, each run in a fresh sealed-off home (signed
 out, the real back end: the tools from /usr/bin read an empty home). "Painted" = the first
@@ -337,6 +390,17 @@ Each addition is opt-in or invisible where it fits: the gallery goldens did not 
 - API.md ("The narrow tier", `rich_text`, the avatar's wash, `in_pane`) and GUIDE.md
   (`core.narrow()`, `has_text`) say so; a test for each (`tests/content.rs`, `test.rs`).
 
+**Phase 3** — on `feat/sync-port` itself (the merged branch: resident apps, row centring,
+sync-port-polish, sync-folders), worktree `.wt/libewe-sync`, local, each with a test; libewe's
+tests, clippy and fmt green, the gallery goldens 32 of 34 (the two `focus-*` as before):
+
+- `6851dec` **list**: a folding row (`ListRow::wrap_trailing`) laid out with no width bound (a
+  horizontal scrollable's content) kept `limits.max().width` = infinity as its width, the
+  trailing part at x = inf; it now keeps one line at its natural width (the text at its basis).
+- `449149a` **text_field**: a turned-off `secure` field drew its value as plain text — the
+  Account sign-in showed the password in clear under "Signing in…" (Mail's sheet had a local
+  workaround, gone). It now draws a dot a character, as the input does.
+
 ### Gaps found, not changed (for the lead)
 
 - **iced borders take no layout space**: a list well, an alert and a card with a 1px border are
@@ -351,19 +415,54 @@ Each addition is opt-in or invisible where it fits: the gallery goldens did not 
   until you scroll (as in ewe Files' known differences). iced 0.14's scrollable has no
   auto-hiding mode and libewe adds none: left as it is (2d).
 
-## Known differences (phase 1)
+## Known differences (final, phase 3)
 
-- The rail shows "ewe Sync 0.18.0-beta" in Geist Mono at its foot, as the Tauri app does (the
-  devmock references have none: `getVersion()` is Tauri's).
-- Wells and alerts 2px shorter (above), so everything under the first well sits a few px
-  higher; the page's scrollbar shows while the page overflows (above).
-- The browser alert's tooltip (the error's first line, 2d) shows over the whole alert, the
-  page's only over its sentence: a libewe alert takes its description as words, not an element.
-- A line of text may break one word earlier or later than WebKit's (text measured by
-  cosmic-text): "Choose / which ones", "keyboard" in the signed-out card.
-- 2d made these match: the < 480px tier (16px sides, wide trails under their row, wrapping
-  actions), the welcome and first-computer cards' `accent-subtle` outline, Overview's cards
-  on `surface-overlay`, the signed-out rail avatar on the accent wash.
+Every scene beside 0.18 in both themes (phase 3: 89 scenes × 2, the scratchpad's
+`sync-port/p3/side/`) matches but for these. The phase-2 lists below are kept as they were
+written; this is the one that holds.
+
+**libewe's draw, for the lead / owner** (changing them moves libewe's goldens or ewe Files):
+
+- Wells, alerts and cards with a 1px border are 2px shorter (iced borders take no layout space),
+  so everything under the first well sits a few px higher.
+- Overlines have no letter-spacing (iced has none).
+- The page's scrollbar shows while the page overflows (WebKit's overlay bar hid until a scroll).
+- A line of text may break a word earlier or later (cosmic-text): "Choose / which ones", the
+  signed-out card's "keyboard", Pictures' "· upload only ·" at 420px, Computers' "seen 2 min
+  ago" at 600px.
+- Dialogs (libewe's card): the focused button shows its ring at once (0.18: only after a key);
+  the take-over and restore dialogs focus their primary button and Enter confirms (0.18 focused
+  Cancel in every dialog). "Optional" beside Skip (libewe's field props; 0.18 "optional");
+  mono fields keep the body size (0.18's `.ewe-mono` 13px); a mono field's placeholder is mono;
+  the sheet's back and close buttons are 28px (0.18 24px); a field's disabled look is libewe's.
+- The ⋯ button is not drawn pressed while its menu is open.
+- The browser alert's tooltip shows over the whole alert (0.18: over its sentence).
+- The Details log is Geist Mono xs and not selectable.
+
+**The app's, on purpose:**
+
+- The rail shows "ewe Sync 0.18.0-beta" at its foot, as the Tauri app does (the devmock
+  references have none).
+- Overview's "See details" scrolls the folder's alert just into view (0.18 centred it).
+- Mail: "Looking…" only before the first answer; autoconfig's spinner stops when its answer is
+  stale; the Google note gets the space 0.18 lost ("click through. A mail account"); the Google
+  page is read when the window opens and while it is up (0.18: every 30 s on every pane).
+- A window that only reads (another ewe Sync keeps the folders: the installed 0.18 before the
+  switch, or another session holding the runner lock): Folders says so in an info alert and every
+  action that would change or run a folder is off — Add, the ⋯ items, Keep, Try again,
+  suggestions, take over, Sync now, Bring everything back, Start syncing. 0.18 had no such state
+  (two of them both ran). Overview only greys Sync now.
+
+**References, not the app** (the 0.18 shots that did not reach their state): `machine-mine-dark`
+(Overview), `machine-restore-dark` / `machine-newer-restore-*` (no dialog), `machine-loading-light`,
+`account-refused-light` (blank), `account-reset-light`, `account-wrong-light` (not typed),
+`narrow420-machine-newer-light` (loading); the scrub's "example.net" for tab.digital; a rail
+without its Folders count where 0.18's refresh waited on a never-answered mock call.
+
+**Matched in phase 3** (were in the phase-2 lists): the < 480px tier on every pane (16px sides,
+trails under their row where 0.18's flex-wrap put them — Pictures now stays on its line), the
+group header at the content's edge on every pane, Mail's ⋯ menu end-aligned, Account's sign-in
+card on `surface-overlay`, a password field turned off while signing in shows dots.
 
 ## Phase 2a: Folders (branch `sync/folders`)
 
@@ -446,8 +545,197 @@ pad by their border, so they match):
 - Overview's "See details" scrolls the folder's alert just into view (`focus::to`); 0.18
   centred it.
 
+## Phase 3: integration (branch `int/sync-phase2`, 2026-12-06)
+
+The four phase-2 branches merged by the lead (f6ba69f), then on this branch:
+
+- **Parity**: every `--shot=` scene (`app::scene()`, 85 then 87 with the two passive ones) in
+  both themes, plus the 22 narrow ones with references (`narrow420-*`, `narrow600-*`), shot from
+  a `fast` build in sealed-off cage (`scratchpad/sync-port/p3/tools/shots.sh`; no stub was
+  called by any scene) and looked at beside its 0.18 reference (`p3/ref/` = phase 0's `ref/`
+  overlaid by every slice's `p2-*/ref/`; sheets in `p3/side/`). A pixel diff against each slice's
+  own shots first (`p3/tools/diff.py`): the merge moved only what it meant to (the group header
+  at the content's edge on Mail and Google, 2d's Overview). What phase 3 changed: the < 480px
+  tier on Folders, Settings & apps, Account, Mail and Google (they built `page()` without its
+  narrow tier: 24px sides, and Folders/Mail had their own trail-drop rows) — now `style::page(w)`
+  and `style::row(title, w)` (libewe's `ListRow::wrap_trailing`), Folders' `trail_wrap` and
+  Mail's rows through `accounts::line` gone, one breakpoint (`style::narrow`); Mail's ⋯ menu
+  end-aligned (`Placement::BelowEnd`, as Folders); Account's sign-in card `in_pane`; the
+  password shown in clear while signing in (libewe, above). `rich_text`/`span` come from
+  `ewe::widget` everywhere (only Overview uses them). The final list: "Known differences".
+- **The window's layers** (`view/mod.rs`): `toaster(modal(with_sheet(app_shell, sheet), dialog))`
+  — a pane's sheet beside the page, one dialog dimming the whole window, toasts above both. The
+  Settings and Account dialogs now return `None` off their pane, as Folders' and Mail's did.
+- **Across panes** (0.18 unmounted a pane it left; a new window was a new page): every change of
+  pane goes through `SyncApp::go` — the rail, Ctrl+1 … 7, a second launch's `--pane`, the
+  conflict notification's `show`, Sync now's "remote-newer" (which now also reads Settings &
+  apps' facts) — and `SyncApp::leave` drops what the pane left held: Folders' sheet, questions,
+  menu, Details and Show all; Settings' restore dialog and Details; Account's dialog, error,
+  keyring step and a password typed and never sent (zeroed); Mail's sheet (and its passwords),
+  dialog and held menu. Closing the window leaves the next one on Overview with none of that and
+  no toasts. A second launch while the window is opening only chooses the pane (`on_show` reads
+  it). `--pane computers|settings` stay ignored, as 0.18's `parse_deep_link` refused them (the
+  page's own names were for its URL hash).
+- **Checked in cage** (the real back end, a sealed-off home; `p3/tools/resident3.sh`,
+  `keys.sh`): `--hidden` (no window, 9.8 MB), then `--pane folders`, `--add-folder`,
+  `--pane=mail`, a second `--hidden` (the window as it was), `--pane computers` (ignored) — each
+  second launch exits 0 and the first process shows the window on its pane; a second process on
+  another session bus with the same home stays passive ("another process runs the folders") and
+  never pokes the bar; Ctrl+4 over the restore dialog switches to Computers and the dialog is gone
+  (as 0.18), Ctrl+3 back shows none; Esc closes a dialog in one press (the first key wtype sends
+  into a fresh cage is lost — a harness artifact: send a Shift first).
+- **The review** (read-only, f6ba69f), fixed with a test each: 1 a passive process wrote (the
+  folder list as `[] + new` for every computer) — `Service::stay_passive`, `folders::PASSIVE`, the
+  window's actions off; 2 two bar feeds — `Bar::mute`; 3 a one-shot `--status`/`--check`/
+  `--version` made the resident process passive — the guard reads the cmdline (and, beyond the
+  review, only an `ewe-sync` keeping the same state folder counts, so a sealed-off shot beside the
+  person's session is not passive); 4 Start syncing / a save before the folder list answered;
+  5 passwords zeroed (`backend::forget`, zeroize, both `Secret`s, mail_login's stdin, cloud_login's
+  line); 6 the event bus's receiver survives a re-made subscription; 7 `--add-folder`'s duplicate
+  check normalises paths (lexically: the UI thread does no I/O); 8 libewe's folding row with no
+  width bound; 9a `folders_resolve` under the run lock. Noted, not changed: 9b
+  `notify_conflicts` holds a thread per notification until it is dismissed (`notify-send -A`
+  waits; pre-existing, 0.18 does the same).
+- **Tests**: `tests/panes.rs` (11), the sign-in dots in `tests/account.rs` / `tests/mail.rs`, the
+  core's passive runner, muted bar, passive Sync now and the resolve lock, the guard's cmdline and
+  environment, the bus lease, `forget`, `same_folder`. `cargo test --workspace`, clippy
+  `-D warnings` and fmt green.
+- **Harness**: `scripts/stubs.sh` (shot.sh and perf.sh share it; ewe-cloud/auth/mail answer
+  "signed out"), `PERF_TOUR=1`.
+
+Gotchas met:
+
+- The guard scanned every process on the box: a shot or test in its own home beside the
+  person's running ewe Sync went passive (its runner lock never exercised) — compare the state
+  folder (`/proc/<pid>/environ`), not the name.
+- `test::core()` has the main window in `core.windows`: a test of `window_closed` empties it
+  first (the runtime forgets the window before it tells the app).
+- `ui.messages()` consumes the `Ui`: bind it once (`let msgs = ui.messages();`).
+- A unit test that reaches `save()`/`emit()` of a live `Runner` writes the person's
+  `~/.local/state/ewe/`: build it with `Runner::blank()` and stop before (the resolve-lock test is
+  dropped by its timeout before it would save).
+- In cage, the first key wtype sends is lost; and `perf.sh`'s tour presses Ctrl+1 first, so the
+  lost key costs nothing there.
+- A shared libewe check and a perf run compete for the CPU: run perf alone (load < 2) and keep
+  compiles for after.
+
+## Phase 4: the switch — what changes (not done; when the owner says)
+
+**libewe first.** Merge `feat/sync-port` (ff7990f + 6851dec + 449149a) into libewe main and
+push; pin that rev in `app/Cargo.toml` (both `libewe` lines) and the root `[patch.crates-io]
+iced_tiny_skia`; delete the local `.cargo/config.toml`; `cargo build --release --locked -p
+ewe-sync` with the network-fetched libewe, then commit the `Cargo.lock` it writes.
+
+**Removed** (git rm):
+
+- the page: `src/` (App.svelte, app.css, components.css, tokens.css, `lib/` — with
+  `lib/devmock.js`, which holds the owner's real address and host name —, `assets/`),
+  `index.html`, `package.json`, `package-lock.json`, `vite.config.js`, `svelte.config.js`,
+  `jsconfig.json`
+- the Tauri app: `src-tauri/` (Cargo.toml, build.rs, tauri.conf.json, capabilities/, gen/,
+  icons/, src/{lib,main,commands,page,tray,pointer,crash}.rs) and its entry in the root
+  `Cargo.toml` `members`; the Cargo.lock loses tauri and WebKit's crates
+- `app/src/services/guard.rs` and its call in `app.rs` `init` (every ewe-sync then takes the
+  runner lock, which says the same for any process however it was started)
+- the CI step "Tauri npm and Rust versions agree", "Frontend", node setup and the apt packages
+  (`libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`)
+
+**Moved first** (they live in what goes): `src-tauri/icons/{32x32,64x64,128x128,256x256}.png` →
+`packaging/icons/hicolor/<s>x<s>/apps/io.github.prj786.ewe-sync.png` (and
+`scripts/gen-icons.sh` writes there); `src/assets/GEIST-LICENSE`, `LUCIDE-LICENSE` →
+`packaging/licenses/` (the binary embeds libewe's Geist and Lucide; libewe's
+`assets/fonts/*-LICENSE` are the same texts).
+
+**Renamed**:
+
+- `app/Cargo.toml`: package `ewe-sync-next` → `ewe-sync`, `[[bin]] name = "ewe-sync"` (the lib
+  stays `ewe_sync`); `cargo build -p ewe-sync`
+- `App::ID` `"ewe-sync-next"` → `"ewe-sync"` (`app.rs`): the Wayland app id = `StartupWMClass` =
+  `ewe-sync` (the shell's `focusWindowByClass("ewe-sync")`, ewe-game's class prefix), the single
+  instance's bus name `org.ewe.ewe_sync_next` → `org.ewe.ewe_sync`, the app state folder
+  `$XDG_STATE_HOME/ewe-sync-next/` → `$XDG_STATE_HOME/ewe-sync/` (overview.json, account.json,
+  window.json — nothing to carry over: 0.18 kept those in WebKit's localStorage, so "Not now" on
+  the welcome/first cards and the last server and name are asked once more)
+- the words "ewe-sync-next:" in `init`'s two log lines; the module docs that say
+  "until the switch"; `docs/SYNC-LIBEWE.md`'s layout and contract tables; README.md (build,
+  `npm run tauri dev` → `cargo run -p ewe-sync`)
+- `tests/smoke.sh`: no frontend build; `target/release/ewe-sync --check`
+
+**PKGBUILD** (draft):
+
+```sh
+depends=(
+  'wayland'                   # libewe opens libwayland-client (dlopen)
+  'libxkbcommon'              # … and libxkbcommon, for the keyboard
+  'python'                    # the ewe tools it drives are Python
+  'libsecret'                 # secret-tool — the app password lives in the keyring
+  'nextcloud-client'          # nextcloudcmd, the two-way engine (unchanged)
+)
+optdepends=(
+  'ewe: the desktop this is the account app of (ewe-cloud, ewe-conf)'
+  'rclone: one-way (upload / download only) folders'
+  'vulkan-icd-loader: ICED_BACKEND=wgpu (the default is the tiny-skia software renderer)'
+)
+makedepends=('rust' 'cargo')
+options=(!lto !debug)          # unchanged: ring's assembly and makepkg's LTO
+
+build() {
+  cd "$srcdir/$pkgname-${_tag#v}"
+  cargo build --release --locked -p ewe-sync
+}
+
+package() {
+  cd "$srcdir/$pkgname-${_tag#v}"
+  install -Dm755 target/release/ewe-sync "$pkgdir/usr/bin/ewe-sync"
+  install -Dm644 packaging/io.github.prj786.ewe-sync.desktop \
+    "$pkgdir/usr/share/applications/io.github.prj786.ewe-sync.desktop"
+  for s in 32 64 128 256; do
+    install -Dm644 "packaging/icons/hicolor/${s}x${s}/apps/io.github.prj786.ewe-sync.png" \
+      "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/io.github.prj786.ewe-sync.png"
+  done
+  install -Dm644 packaging/ewe-sync.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.prj786.ewe-sync.svg"
+  install -Dm644 packaging/ewe-sync.service "$pkgdir/usr/lib/systemd/user/ewe-sync.service"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 packaging/licenses/GEIST-LICENSE "$pkgdir/usr/share/licenses/$pkgname/GEIST-LICENSE"
+  install -Dm644 packaging/licenses/LUCIDE-LICENSE "$pkgdir/usr/share/licenses/$pkgname/LUCIDE-LICENSE"
+}
+```
+
+`webkit2gtk-4.1`, `gtk3` and `libayatana-appindicator` (no tray since 0.13 anyway) leave
+`depends`, `nodejs` and `npm` leave `makedepends`. libX11 / libxcb are opened too (winit's X11
+probing; every ewe install has them through mesa) — add `libx11` only if a minimal install
+lacks it. `.github/workflows/release.yml`: `pacman -Syu --needed git rust pkgconf github-cli`
+(drop `nodejs npm webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg openssl`); the rest of the
+job is unchanged. `ci.yml`: checkout, rust-toolchain, rust-cache, the "Rust" step
+(`fmt --check`, `clippy --locked -D warnings`, `test --locked`) and "Shell syntax".
+
+**Unchanged** (the contracts hold, nothing in ewe changes): `/usr/bin/ewe-sync`; the desktop
+entry (`Exec=ewe-sync`, `StartupWMClass=ewe-sync`, the icon name); `ewe-sync.service`
+(`ExecStart=/usr/bin/ewe-sync --hidden` — its comment about GTK at logout can say "Wayland");
+everything in ewe that runs or finds it: `dotfiles/quickshell/Globals.qml` (focus by class,
+`execDetached(["ewe-sync"])`), `IpcHub.qml` / `Bar.qml` (the `sync state` verb),
+`hypr/scripts/{autostart,power,warmup}.sh` (the unit, `/usr/bin/ewe-sync`), `bin/ewe-game`
+(`ewe-sync.service`, class prefix `ewe-sync`), `plugins/ewe.mail/Inbox.qml` (`ewe-sync --pane
+google`), `plugins/ewe.companion/Service.qml` (the desktop id), `phases/20-packages.sh`
+(`install_release_pkg ewe-sync`); ewe Files' "Keep in your account…" (`--add-folder`), ewe
+browser's `ewe-sync.ts`, ewe Settings (`--pane`); the files under `~/.local/state/ewe/`.
+
 ## Status
 
+- 2026-12-06: **phase 3 integrated** on `int/sync-phase2` (merge f6ba69f + the commits after it;
+  libewe `feat/sync-port` 6851dec, 449149a): parity of 87 scenes × 2 themes + 22 narrow ones
+  beside 0.18 (`scratchpad/sync-port/p3/side/`), the narrow tier on every pane, Mail's menu
+  end-aligned, the sign-in card in the pane's colour, the password no longer in clear while
+  signing in; panes that let go of what they held (`go`/`leave`), the window closed and opened
+  a new page, the dialogs bound to their pane; the read-only review's findings 1–9a fixed with a
+  test each (a passive process wrote the folder list; two bar feeds; the guard; Start syncing
+  before the list; passwords zeroed; the bus; --add-folder paths; the folding row; resolve under
+  the run lock); the resident runtime, second launches, the passive second process, Ctrl+N over
+  a dialog and Esc checked in cage; measured back to back with 0.18 ("Measured": 131 vs 481 ms
+  to a painted window, 21 vs 317 MB, 9 vs 28 MB hidden, 23 vs 328 MB after every pane); the
+  switch written out ("Phase 4"). **Next**: the owner's word on the differences libewe draws
+  ("Known differences"), then phase 4.
 - 2026-12-06: phase 0 — plan, contract inventory, reference shots of 0.18 (36 scenes × 2
   themes), worktree `.wt/sync-libewe` on `feat/sync-libewe`.
 - 2026-12-06: **phase 1 built** on `feat/sync-libewe` (needs libewe `feat/sync-port`, see
