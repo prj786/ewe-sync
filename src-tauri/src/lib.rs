@@ -67,7 +67,9 @@ pub fn run() {
             // the bar's glyph and the folder runner live for the app's lifetime
             let svc = Service::new(emit);
             app.manage(svc.clone());
-            svc.start();
+            if !svc.start() {
+                eprintln!("ewe-sync: another process runs the folders; this one reads");
+            }
             if !hidden {
                 tray::show_main(app.handle());
             }

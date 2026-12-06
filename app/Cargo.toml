@@ -23,6 +23,15 @@ libewe = { git = "https://github.com/prj786/libewe", rev = "60830c325c3b17438c21
 ewe-sync-core = { path = "../crates/sync-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# the event bus from the back end (an unbounded channel), and the shot steps' timer
+tokio = { version = "1", features = ["sync", "time"] }
+# local dates for "2 min ago" / "yesterday" / "Oct 29" (already in the tree through libewe)
+jiff = "1"
+# the account's picture, decoded to pixels on a worker: PNG/JPEG/GIF/WebP and
+# SVG (both already in the tree through libewe's iced), the data: URL's base64
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+resvg = "0.45"
+base64 = "0.22"
 
 [dev-dependencies]
 libewe = { git = "https://github.com/prj786/libewe", rev = "60830c325c3b17438c210daee5a537fb5f70fb68", features = ["test-utils"] }

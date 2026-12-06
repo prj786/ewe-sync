@@ -41,10 +41,48 @@ impl Service {
     }
 
     /// Start the bar's poll and the folder runner's triggers (every folder
-    /// catches up shortly after), on the back end's runtime.
-    pub fn start(&self) {
+    /// catches up shortly after), on the back end's runtime — unless another
+    /// process already runs them (`false`): two runners on one folder would
+    /// run the sync engine twice at once, and two bar feeds would fight.
+    pub fn start(&self) -> bool {
+        if !runner_lock() {
+            return false;
+        }
         self.bar.start();
         let runner = self.runner.clone();
         rt::spawn(async move { runner.start().await });
+        true
+    }
+}
+
+/// One folder runner per user: an exclusive lock on
+/// `~/.local/state/ewe/ewe-sync.lock`, held for the life of the process (the
+/// kernel lets it go when the process ends, however it ends). A lock that
+/// cannot be taken for another reason (no state folder) does not stop the
+/// runner: it ran without one until 0.18.
+fn runner_lock() -> bool {
+    static HELD: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
+    if HELD.get().is_some() {
+        return true;
+    }
+    let path = tools::state_dir().join("ewe-sync.lock");
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let Ok(file) = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+    else {
+        return true;
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = HELD.set(file);
+            true
+        }
+        Err(std::fs::TryLockError::WouldBlock) => false,
+        Err(_) => true,
     }
 }
