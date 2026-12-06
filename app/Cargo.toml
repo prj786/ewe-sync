@@ -1,0 +1,28 @@
+[package]
+name = "ewe-sync-next"
+version = "0.18.0-beta"
+description = "ewe Sync on libewe — the ewe account app (docs/SYNC-LIBEWE.md)"
+authors = ["scubba"]
+license = "MIT"
+edition = "2024"
+rust-version = "1.90"
+
+[lib]
+name = "ewe_sync"
+path = "src/lib.rs"
+
+# Until the switch (docs/SYNC-LIBEWE.md, phase 4) the libewe app lives beside the
+# Tauri one under another name: binary = app id = StartupWMClass = `ewe-sync-next`.
+# At the switch it becomes `ewe-sync`.
+[[bin]]
+name = "ewe-sync-next"
+path = "src/main.rs"
+
+[dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "60830c325c3b17438c210daee5a537fb5f70fb68" }
+ewe-sync-core = { path = "../crates/sync-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "60830c325c3b17438c210daee5a537fb5f70fb68", features = ["test-utils"] }

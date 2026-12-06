@@ -1,13 +1,15 @@
-//! Tauri commands: the account (ewe-cloud), the one file (ewe-conf), the
-//! machine registry (WebDAV next to ewe.conf), and the shell poke.
+//! The account (ewe-cloud), the one file (ewe-conf), the machine registry
+//! (WebDAV next to ewe.conf), and the shell poke. Until 0.18 these were the
+//! Tauri app's commands; the names are kept.
 
 use std::process::Stdio;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
+use crate::bar::Bar;
+use crate::events::{Emit, Event};
 use crate::tools::{
     conf_get, conf_key_allowed, ewe_tool, ewe_version, home, hostname, machine_id, run_tool,
 };
@@ -16,68 +18,13 @@ fn estr<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
-/// The DE's live look (accent, scheme, surface), like Komble reads it.
-#[tauri::command]
-pub async fn de_prefs() -> Result<Value, String> {
-    let p = home().join(".config/quickshell/user-theme.json");
-    let Ok(text) = std::fs::read_to_string(&p) else {
-        return Ok(Value::Null);
-    };
-    let j: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-    if j.is_null() {
-        return Ok(Value::Null);
-    }
-    Ok(json!({
-        // "" = the user has never picked one, so the app leaves the theme
-        // default from tokens.css in place instead of overriding it
-        "accent": j["accent"].as_str().unwrap_or(""),
-        "themeName": j["themeName"].as_str().unwrap_or("flock"),
-        "colorScheme": j["colorScheme"].as_str().unwrap_or("dark"),
-        // The SHAPE half travels too: the front end keys its token injection
-        // on this object, and keying on the accent alone meant a corner or
-        // density change moved the shell and stopped at the app boundary.
-        "themeCorner": j["themeCorner"].as_str().unwrap_or(""),
-        "themeDensity": j["themeDensity"].as_str().unwrap_or(""),
-        "themeStroke": j["themeStroke"].as_str().unwrap_or(""),
-        "neutralTint": j["neutralTint"].as_i64().unwrap_or(-1),
-        // the whole file too: the scheme, look presets and accessibility
-        // modes ride in it as well, and the front end keys its theme
-        // refresh on all of it (lib/theme.js watchTheme)
-        "raw": j.clone(),
-    }))
-}
-
-/// The generated tokens for one look, straight from `ewe-theme show` — which
-/// reads ewe-theme.conf, the single source of truth for every colour and shape
-/// in ewe. The app compiles design/tokens.css in as a fallback, so this is
-/// what lets an edit to the conf land WITHOUT rebuilding the app: the values
-/// are re-injected as CSS custom properties when the window regains focus.
-/// The generator is reused rather than reimplemented here, so the mapping
-/// (hover = "invert" -> --btn-hover-*, and the rest) exists in exactly one
-/// place.
-#[tauri::command]
-pub async fn theme_tokens(theme: String) -> Result<Value, String> {
-    if theme.is_empty()
-        || theme.len() > 64
-        || !theme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
-        return Err("bad theme name".into());
-    }
-    Ok(run_tool("ewe-theme", &["show", theme.as_str()], None, &[])
-        .await?
-        .json)
-}
-
 // ── account ─────────────────────────────────────────────────────────────────
 
-/// The page's read of the account feeds the bar's state machine too
+/// The window's read of the account feeds the bar's state machine too
 /// (bar.rs): one answer, two readers.
-#[tauri::command]
-pub async fn cloud_status(app: AppHandle) -> Result<Value, String> {
+pub async fn cloud_status(bar: &Bar) -> Result<Value, String> {
     let v = run_tool("ewe-cloud", &["status"], None, &[]).await?.json;
-    crate::bar::bar(&app).note_cloud(&v).await;
+    bar.note_cloud(&v).await;
     Ok(v)
 }
 
@@ -106,12 +53,11 @@ fn login_name_ok(s: &str) -> bool {
 /// two-step verification or single sign-on answer `browser: true`.
 ///
 /// Without (Login Flow v2): the login URL arrives on the tool's stderr as
-/// `login-url: …` long before the JSON result; it is forwarded to the window
-/// as a `login-url` event so the pane can offer Open / Copy while the browser
+/// `login-url: …` long before the JSON result; it is forwarded as a
+/// `login-url` event so the pane can offer Open / Copy while the browser
 /// step is pending.
-#[tauri::command]
 pub async fn cloud_login(
-    app: AppHandle,
+    emit: &Emit,
     server: String,
     user: Option<String>,
     password: Option<String>,
@@ -168,13 +114,13 @@ pub async fn cloud_login(
         drop(stdin);
     }
     let stderr = child.stderr.take().ok_or("no stderr")?;
-    let app2 = app.clone();
+    let emit = emit.clone();
     let reader = tokio::spawn(async move {
         let mut lines = BufReader::new(stderr).lines();
         let mut tail: Vec<String> = Vec::new();
         while let Ok(Some(l)) = lines.next_line().await {
             if let Some(url) = l.strip_prefix("login-url: ") {
-                let _ = app2.emit("login-url", url.trim().to_string());
+                emit(Event::new("login-url", json!(url.trim())));
             }
             if tail.len() >= 20 {
                 tail.remove(0);
@@ -194,7 +140,6 @@ pub async fn cloud_login(
     Ok(json)
 }
 
-#[tauri::command]
 pub async fn cloud_logout() -> Result<Value, String> {
     Ok(run_tool("ewe-cloud", &["logout"], None, &[]).await?.json)
 }
@@ -206,7 +151,6 @@ pub async fn cloud_logout() -> Result<Value, String> {
 /// WebKit drew its broken-image "?" in the avatar (0.16.3). Inlining the bytes
 /// needs no file access from the page at all. Anything unreadable, not an
 /// image or over 4 MiB → `ok: false`, and the page shows the initial.
-#[tauri::command]
 pub async fn cloud_avatar() -> Result<Value, String> {
     let reply = run_tool("ewe-cloud", &["avatar"], None, &[]).await?.json;
     if reply.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -300,7 +244,6 @@ mod avatar_tests {
 
 /// The keyring playbook (RFC-005 / DE 0.9.18): move the keyring aside,
 /// restart the daemon; PAM recreates it at the next login.
-#[tauri::command]
 pub async fn keyring_reset() -> Result<Value, String> {
     Ok(run_tool("ewe-auth", &["keyring-reset"], None, &[])
         .await?
@@ -308,7 +251,6 @@ pub async fn keyring_reset() -> Result<Value, String> {
 }
 
 /// Log out of the session the way the shell does (power.sh, loginctl).
-#[tauri::command]
 pub async fn session_logout() -> Result<(), String> {
     let script = home().join(".config/hypr/scripts/power.sh");
     let status = Command::new(script)
@@ -326,16 +268,14 @@ pub async fn session_logout() -> Result<(), String> {
 
 // ── the one file ────────────────────────────────────────────────────────────
 
-#[tauri::command]
-pub async fn conf_sync_status(app: AppHandle) -> Result<Value, String> {
+pub async fn conf_sync_status(bar: &Bar) -> Result<Value, String> {
     let v = run_tool("ewe-conf", &["sync-status"], None, &[])
         .await?
         .json;
-    crate::bar::bar(&app).note_sync(&v).await;
+    bar.note_sync(&v).await;
     Ok(v)
 }
 
-#[tauri::command]
 pub async fn conf_push(force: Option<bool>) -> Result<Value, String> {
     let mut args = vec!["push"];
     if force.unwrap_or(false) {
@@ -374,7 +314,6 @@ fn plugins_restored(answer: &Value) -> usize {
 /// Pull the account's copy over this machine's file. The caller confirms
 /// first; afterwards `apply` (with hooks: theme, shell reload, Hyprland
 /// reload) makes it real, and the shell is told so its state follows.
-#[tauri::command]
 pub async fn conf_restore() -> Result<Value, String> {
     let pulled = run_tool("ewe-conf", &["pull"], None, &[]).await?.json;
     if pulled.get("ok").and_then(|b| b.as_bool()) != Some(true) {
@@ -399,7 +338,6 @@ pub async fn conf_restore() -> Result<Value, String> {
     }))
 }
 
-#[tauri::command]
 pub async fn conf_get_cmd(key: String) -> Result<Value, String> {
     if !key
         .chars()
@@ -410,7 +348,6 @@ pub async fn conf_get_cmd(key: String) -> Result<Value, String> {
     conf_get(&key).await
 }
 
-#[tauri::command]
 pub async fn conf_set_cmd(key: String, value: Value) -> Result<(), String> {
     if !conf_key_allowed(&key) {
         return Err(format!("ewe Sync may not set {key}"));
@@ -424,7 +361,6 @@ pub async fn conf_set_cmd(key: String, value: Value) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
 pub async fn shell_poke_cmd(verb: String) -> Result<(), String> {
     crate::tools::shell_poke(&verb).await;
     Ok(())
@@ -548,13 +484,11 @@ pub async fn write_machine_record() -> Result<(), String> {
     }
 }
 
-#[tauri::command]
 pub async fn machines_write() -> Result<(), String> {
     write_machine_record().await
 }
 
 /// PROPFIND depth 1 on the registry folder, then GET every <name>.json.
-#[tauri::command]
 pub async fn machines_list() -> Result<Value, String> {
     let d = dav().await?;
     let c = client();
@@ -623,7 +557,6 @@ pub async fn machines_list() -> Result<Value, String> {
     Ok(Value::Array(out))
 }
 
-#[tauri::command]
 pub fn this_machine() -> Value {
     json!({ "id": machine_id(), "name": hostname(), "ewe_version": ewe_version() })
 }

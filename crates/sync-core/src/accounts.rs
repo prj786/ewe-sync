@@ -19,10 +19,10 @@
 
 use serde_json::{json, Value};
 use std::process::Stdio;
-use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
+use crate::events::{Emit, Event};
 use crate::tools::{ewe_tool, home, run_tool};
 
 fn estr<E: std::fmt::Display>(e: E) -> String {
@@ -39,7 +39,6 @@ fn valid_host(h: &str) -> bool {
         && !h.starts_with('-')
 }
 
-#[tauri::command]
 pub async fn mail_status() -> Result<Value, String> {
     Ok(run_tool("ewe-mail", &["status"], None, &[]).await?.json)
 }
@@ -148,7 +147,6 @@ fn login_args(
 /// **stdin**, never argv — argv is world-readable in /proc. ewe-mail verifies
 /// both servers before it keeps anything, so a bad password fails here rather
 /// than silently later.
-#[tauri::command]
 pub async fn mail_login(
     host: String,
     port: u16,
@@ -172,7 +170,6 @@ pub async fn mail_login(
 }
 
 /// Remove one account by id; no id = the only one (what older versions did).
-#[tauri::command]
 pub async fn mail_logout(id: Option<String>) -> Result<Value, String> {
     let mut args = vec!["logout"];
     let id = id.map(|i| i.trim().to_string()).filter(|i| !i.is_empty());
@@ -186,13 +183,11 @@ pub async fn mail_logout(id: Option<String>) -> Result<Value, String> {
 }
 
 /// Every mail account: `{ok, accounts: [{id, email, name, host, …, keyring}]}`.
-#[tauri::command]
 pub async fn mail_accounts() -> Result<Value, String> {
     Ok(run_tool("ewe-mail", &["accounts"], None, &[]).await?.json)
 }
 
 /// The servers for an address — `{ok, source, imap, smtp, user, note}`.
-#[tauri::command]
 pub async fn mail_autoconfig(email: String) -> Result<Value, String> {
     let email = email.trim();
     if !valid_email(email) {
@@ -204,7 +199,6 @@ pub async fn mail_autoconfig(email: String) -> Result<Value, String> {
 }
 
 /// The From name of an account (no secret).
-#[tauri::command]
 pub async fn mail_set_name(id: String, name: String) -> Result<Value, String> {
     let name = name.trim();
     if !valid_mail_id(&id) || !plain_line(name, 200) {
@@ -231,7 +225,6 @@ fn valid_mail_id(i: &str) -> bool {
 }
 
 /// The badge's own view: unread count + the newest unseen messages, every account.
-#[tauri::command]
 pub async fn mail_unseen() -> Result<Value, String> {
     Ok(
         run_tool("ewe-mail", &["unseen", "--all", "--limit", "5"], None, &[])
@@ -246,7 +239,6 @@ pub async fn mail_unseen() -> Result<Value, String> {
 /// (RFC-005), so the pane leads with this: without a valid client file there
 /// is nothing to connect, and "invalid" must read differently from "missing"
 /// — a truncated or wrong-type download is the common mistake.
-#[tauri::command]
 pub async fn google_client_info() -> Result<Value, String> {
     let path = home().join(".config/ewe/oauth-client.json");
     let exists = path.exists();
@@ -267,7 +259,6 @@ pub async fn google_client_info() -> Result<Value, String> {
     Ok(json!({ "path": path.to_string_lossy(), "exists": exists, "valid": valid }))
 }
 
-#[tauri::command]
 pub async fn google_status() -> Result<Value, String> {
     Ok(run_tool("ewe-auth", &["status"], None, &[]).await?.json)
 }
@@ -276,8 +267,7 @@ pub async fn google_status() -> Result<Value, String> {
 /// the tool's stderr (`consent-url: …`) long before the JSON result, so it is
 /// forwarded as a `google-consent-url` event — a DISTINCT event from the
 /// Nextcloud one, so two panes can never show each other's link.
-#[tauri::command]
-pub async fn google_login(app: AppHandle) -> Result<Value, String> {
+pub async fn google_login(emit: &Emit) -> Result<Value, String> {
     let Some(path) = ewe_tool("ewe-auth") else {
         return Err("ewe-auth is not installed — is ewe deployed on this machine?".into());
     };
@@ -291,12 +281,12 @@ pub async fn google_login(app: AppHandle) -> Result<Value, String> {
         .spawn()
         .map_err(estr)?;
     let stderr = child.stderr.take().ok_or("no stderr")?;
-    let app2 = app.clone();
+    let emit = emit.clone();
     let reader = tokio::spawn(async move {
         let mut lines = BufReader::new(stderr).lines();
         while let Ok(Some(l)) = lines.next_line().await {
             if let Some(url) = l.strip_prefix("consent-url: ") {
-                let _ = app2.emit("google-consent-url", url.trim().to_string());
+                emit(Event::new("google-consent-url", json!(url.trim())));
             }
         }
     });
@@ -310,7 +300,6 @@ pub async fn google_login(app: AppHandle) -> Result<Value, String> {
         .unwrap_or(json!({"ok": false, "error": "internal", "message": "no reply from ewe-auth"})))
 }
 
-#[tauri::command]
 pub async fn google_logout() -> Result<Value, String> {
     Ok(run_tool("ewe-auth", &["logout"], None, &[]).await?.json)
 }

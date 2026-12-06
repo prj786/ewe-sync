@@ -1,0 +1,24 @@
+[package]
+name = "ewe-sync-core"
+version = "0.18.0-beta"
+description = "ewe Sync's back end, no UI toolkit: the account, the one file, the folder runner, the bar feed"
+authors = ["scubba"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "sync_core"
+
+[dependencies]
+base64 = "0.22"  # the avatar as a data: URL (cloud_avatar)
+sha2 = "0.10"   # the machine id (machines/<id>.json) — same derivation as ewe-remote
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+notify = "7"                    # inotify for the "on change" folder trigger
+toml = "0.8"                    # reads the account's copy of ewe.conf for the restore preview
+
+# Everything ewe-sync does is the user's own: it drives the ewe tools (ewe-cloud,
+# ewe-conf, ewe-auth) as argv, talks WebDAV with the account's app password,
+# and pokes the shell over `qs ipc`. No privileged helper, no shell strings.

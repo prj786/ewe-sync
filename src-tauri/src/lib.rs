@@ -1,18 +1,18 @@
-mod accounts;
-mod bar;
-mod cloud;
+//! ewe Sync's Tauri app: the window (a WebKit page) over `ewe-sync-core`.
+//! Until the switch to the libewe app (docs/SYNC-LIBEWE.md) the package still
+//! ships this; the back end itself lives in crates/sync-core.
+
+mod commands;
 mod crash;
-mod folders;
-mod ncapp;
-mod overview;
+mod page;
 mod pointer;
-mod remote;
-mod tools;
 mod tray;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use tauri::{Manager, RunEvent};
+use serde_json::Value;
+use sync_core::{overview, Event, Service};
+use tauri::{Emitter, Manager, RunEvent};
 
 /// `ewe-sync --hidden` (the autostart unit): no window until the user asks.
 /// `ewe-sync --check`: print the self-check JSON and exit.
@@ -23,7 +23,7 @@ pub fn run() {
     crash::log_panics();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--check") {
-        let v = tauri::async_runtime::block_on(cloud::self_check());
+        let v = sync_core::rt::block_on(sync_core::cloud::self_check());
         println!("{v}");
         std::process::exit(if v["ok"].as_bool().unwrap_or(false) {
             0
@@ -44,23 +44,30 @@ pub fn run() {
             // "Keep in your account…") brings the window back, on its pane
             let rest: Vec<String> = argv.into_iter().skip(1).collect();
             if let Some(l) = overview::parse_deep_link(&rest) {
-                overview::deliver(app, l);
+                page::deliver(app, l);
             }
             tray::show_main(app);
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(overview::DeepLink(Mutex::new(link)))
+        .manage(page::DeepLink(Mutex::new(link)))
         .setup(move |app| {
-            // the bar's glyph: its state machine lives here, not in a page
-            let bar = bar::Bar::new();
-            app.manage(bar.clone());
-            bar.start();
-            // the folder runner: its triggers live for the app's lifetime;
-            // every folder catches up shortly after start
-            let runner = folders::Runner::new(app.handle().clone());
-            app.manage(runner.clone());
-            tauri::async_runtime::spawn(async move { runner.start().await });
+            // the back end's events become the page's events; "show" (the
+            // conflict notification's "Choose which to keep") opens the window
+            let handle = app.handle().clone();
+            let emit: sync_core::Emit = Arc::new(move |ev: Event| match ev.name {
+                "show" => {
+                    page::deliver(&handle, ev.payload);
+                    tray::show_main(&handle);
+                }
+                name => {
+                    let _ = handle.emit::<Value>(name, ev.payload);
+                }
+            });
+            // the bar's glyph and the folder runner live for the app's lifetime
+            let svc = Service::new(emit);
+            app.manage(svc.clone());
+            svc.start();
             if !hidden {
                 tray::show_main(app.handle());
             }
@@ -68,55 +75,55 @@ pub fn run() {
         })
         .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
-            cloud::de_prefs,
-            cloud::theme_tokens,
-            cloud::cloud_status,
-            cloud::cloud_login,
-            cloud::cloud_logout,
-            cloud::cloud_avatar,
-            cloud::keyring_reset,
-            cloud::session_logout,
-            cloud::conf_sync_status,
-            cloud::conf_push,
-            cloud::conf_restore,
-            cloud::conf_get_cmd,
-            cloud::conf_set_cmd,
-            cloud::shell_poke_cmd,
-            cloud::machines_list,
-            cloud::machines_write,
-            cloud::this_machine,
-            folders::folders_list,
-            folders::folders_set,
-            folders::folders_run,
-            folders::folders_run_all,
-            folders::folders_local_override,
-            folders::folders_resolve,
-            folders::folders_pause,
-            folders::folders_takeover,
-            folders::folders_suggest,
-            folders::folder_size,
-            folders::remote_list,
-            folders::folder_open,
-            overview::take_deep_link,
-            overview::browser_status,
-            overview::safe_status,
-            overview::open_safe,
-            overview::sync_everything,
-            overview::restore_preview,
-            overview::restore_everything,
-            overview::after_sign_in,
-            overview::after_sign_out,
-            accounts::mail_status,
-            accounts::mail_login,
-            accounts::mail_logout,
-            accounts::mail_unseen,
-            accounts::mail_accounts,
-            accounts::mail_autoconfig,
-            accounts::mail_set_name,
-            accounts::google_client_info,
-            accounts::google_status,
-            accounts::google_login,
-            accounts::google_logout,
+            page::de_prefs,
+            page::theme_tokens,
+            page::take_deep_link,
+            commands::cloud_status,
+            commands::cloud_login,
+            commands::cloud_logout,
+            commands::cloud_avatar,
+            commands::keyring_reset,
+            commands::session_logout,
+            commands::conf_sync_status,
+            commands::conf_push,
+            commands::conf_restore,
+            commands::conf_get_cmd,
+            commands::conf_set_cmd,
+            commands::shell_poke_cmd,
+            commands::machines_list,
+            commands::machines_write,
+            commands::this_machine,
+            commands::folders_list,
+            commands::folders_set,
+            commands::folders_run,
+            commands::folders_run_all,
+            commands::folders_local_override,
+            commands::folders_resolve,
+            commands::folders_pause,
+            commands::folders_takeover,
+            commands::folders_suggest,
+            commands::folder_size,
+            commands::remote_list,
+            commands::folder_open,
+            commands::browser_status,
+            commands::safe_status,
+            commands::open_safe,
+            commands::sync_everything,
+            commands::restore_preview,
+            commands::restore_everything,
+            commands::after_sign_in,
+            commands::after_sign_out,
+            commands::mail_status,
+            commands::mail_login,
+            commands::mail_logout,
+            commands::mail_unseen,
+            commands::mail_accounts,
+            commands::mail_autoconfig,
+            commands::mail_set_name,
+            commands::google_client_info,
+            commands::google_status,
+            commands::google_login,
+            commands::google_logout,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ewe-sync");

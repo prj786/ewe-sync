@@ -25,7 +25,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
 use crate::tools::run_tool;
@@ -56,12 +55,8 @@ impl Drop for Busy {
     fn drop(&mut self) {
         self.0.busy.fetch_sub(1, Ordering::SeqCst);
         let b = self.0.clone();
-        tauri::async_runtime::spawn(async move { b.push(false).await });
+        crate::rt::spawn(async move { b.push(false).await });
     }
-}
-
-pub fn bar(app: &AppHandle) -> Arc<Bar> {
-    app.state::<Arc<Bar>>().inner().clone()
 }
 
 impl Bar {
@@ -78,7 +73,7 @@ impl Bar {
     /// The poll, for the app's lifetime.
     pub fn start(self: &Arc<Self>) {
         let me = self.clone();
-        tauri::async_runtime::spawn(async move {
+        crate::rt::spawn(async move {
             loop {
                 me.refresh().await;
                 me.push(true).await;
@@ -136,7 +131,7 @@ impl Bar {
     pub fn busy(self: &Arc<Self>) -> Busy {
         self.busy.fetch_add(1, Ordering::SeqCst);
         let b = self.clone();
-        tauri::async_runtime::spawn(async move { b.push(false).await });
+        crate::rt::spawn(async move { b.push(false).await });
         Busy(self.clone())
     }
 
@@ -312,7 +307,7 @@ mod tests {
             let _g = b.busy();
             assert_eq!(b.state().await.0, "syncing");
         }
-        // the guard's drop runs its push on tauri's runtime; the counter is down at once
+        // the guard's drop runs its push on the back end's runtime; the counter is down at once
         assert_eq!(b.busy.load(Ordering::SeqCst), 0);
         *b.cloud.lock().await = json!({"signed_in": true, "user": "me", "offline": true});
         assert_eq!(b.state().await, ("offline".into(), "ewe Sync — me".into()));

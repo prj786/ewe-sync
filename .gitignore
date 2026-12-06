@@ -1,6 +1,9 @@
 node_modules/
 dist/
 src-tauri/target/
+target/
+# a local libewe checkout while libewe changes for this app (never committed)
+.cargo/config.toml
 src-tauri/gen/
 tests/__pycache__/
 

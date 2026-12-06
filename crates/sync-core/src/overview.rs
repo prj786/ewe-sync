@@ -11,24 +11,21 @@
 //! the one button that asks them to go — rule 6.
 
 use std::process::Stdio;
-use std::sync::Mutex as StdMutex;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager};
 
-use crate::folders::{self, Pair};
+use crate::folders::{self, Pair, Runner};
 use crate::remote;
 use crate::tools::{
     conf_get, config_home, run_script, run_tool, shell_poke, spawn_reaped, state_dir, which,
     write_atomic,
 };
 
-/// `ewe-sync --pane folders` / `--add-folder <path>` from the command line,
-/// held until the window asks for it (the first launch), or sent as an
-/// event (a second launch: single-instance forwards argv).
-pub struct DeepLink(pub StdMutex<Option<Value>>);
-
+/// `ewe-sync --pane folders` / `--add-folder <path>` from the command line
+/// (a second launch forwards its argv to the running app): the pane to open
+/// and the folder to add, or None.
 pub fn parse_deep_link(args: &[String]) -> Option<Value> {
     let mut pane: Option<String> = None;
     let mut add: Option<String> = None;
@@ -58,27 +55,6 @@ pub fn parse_deep_link(args: &[String]) -> Option<Value> {
         "pane": if add.is_some() { Some("folders".to_string()) } else { pane },
         "add_folder": add,
     }))
-}
-
-/// Hand a link to the page: stored for `take_deep_link`, and the page is
-/// told to come and get it. Stored first because there may be no page yet
-/// (the window is built on demand — tray.rs — and its page mounts a moment
-/// later); an open page takes it at once, a fresh one on mount, never both.
-pub fn deliver(app: &AppHandle, link: Value) {
-    if let Ok(mut g) = app.state::<DeepLink>().0.lock() {
-        *g = Some(link);
-    }
-    let _ = app.emit("deep-link", ());
-}
-
-#[tauri::command]
-pub fn take_deep_link(app: AppHandle) -> Value {
-    app.state::<DeepLink>()
-        .0
-        .lock()
-        .ok()
-        .and_then(|mut g| g.take())
-        .unwrap_or(Value::Null)
 }
 
 /// `ewe-sync --status`: the published snapshot, or what is known without
@@ -119,7 +95,6 @@ pub fn nudge() {
 
 /// The ewe browser's own record of its sync (it writes it after every
 /// cycle) plus this computer's switch (`sync.browser`, absent = on).
-#[tauri::command]
 pub async fn browser_status() -> Result<Value, String> {
     let installed = which("ewe-browser");
     let on = conf_get("sync.browser")
@@ -145,7 +120,6 @@ pub async fn browser_status() -> Result<Value, String> {
 
 /// Where Safe keeps the passwords and whether that place is in step.
 /// Safe owns its place (RFC-008); this only reports it.
-#[tauri::command]
 pub async fn safe_status() -> Result<Value, String> {
     if !which("ewe-safe") {
         return Ok(json!({ "installed": false }));
@@ -177,7 +151,6 @@ pub async fn safe_status() -> Result<Value, String> {
     }))
 }
 
-#[tauri::command]
 pub fn open_safe() -> Result<(), String> {
     if which("ewe-safe-app") {
         spawn_reaped("ewe-safe-app", &[]);
@@ -193,9 +166,8 @@ pub fn open_safe() -> Result<(), String> {
 /// same verb the shell runs), then every folder, the browser (nudge) and
 /// Safe. The settings result comes back; the rest reports through its own
 /// status.
-#[tauri::command]
-pub async fn sync_everything(app: AppHandle) -> Result<Value, String> {
-    let bar = crate::bar::bar(&app);
+pub async fn sync_everything(svc: &crate::Service) -> Result<Value, String> {
+    let bar = &svc.bar;
     let _busy = bar.busy();
     let conf = run_tool("ewe-conf", &["sync"], None, &[]).await?.json;
     if conf.get("ok").and_then(|b| b.as_bool()) == Some(true) {
@@ -206,8 +178,8 @@ pub async fn sync_everything(app: AppHandle) -> Result<Value, String> {
     if which("ewe-safe") {
         spawn_reaped("ewe-safe", &["sync"]);
     }
-    let r = folders::runner(&app);
-    tokio::spawn(async move {
+    let r = svc.runner.clone();
+    crate::rt::spawn(async move {
         r.run_all().await;
     });
     // the one file's verdict (a conflict, in sync) for the bar's glyph
@@ -221,8 +193,7 @@ pub async fn sync_everything(app: AppHandle) -> Result<Value, String> {
 /// (`ewe-conf pull --out`): which machine saved it, the folders it syncs
 /// (with their size in the account), how many apps Komble will offer, and
 /// whether the browser and Safe have data in the account.
-#[tauri::command]
-pub async fn restore_preview(app: AppHandle) -> Result<Value, String> {
+pub async fn restore_preview(runner: &Arc<Runner>) -> Result<Value, String> {
     let st = run_tool("ewe-conf", &["sync-status"], None, &[])
         .await?
         .json;
@@ -256,7 +227,7 @@ pub async fn restore_preview(app: AppHandle) -> Result<Value, String> {
             .as_array()
             .map(|a| a.len())
             .unwrap_or(0);
-    let creds = folders::runner(&app).creds.get().await;
+    let creds = runner.creds.get().await;
     let mut out_folders: Vec<Value> = Vec::new();
     for p in pairs.iter().filter(|p| p.validate().is_ok()) {
         let size = match &creds {
@@ -303,9 +274,8 @@ pub async fn restore_preview(app: AppHandle) -> Result<Value, String> {
 /// Bring everything back on a new machine: the one file (pull + apply —
 /// the desktop re-themes, apps wait in Komble), auto-sync on, the folders
 /// it lists start now, the browser and Safe are nudged.
-#[tauri::command]
-pub async fn restore_everything(app: AppHandle) -> Result<Value, String> {
-    let bar = crate::bar::bar(&app);
+pub async fn restore_everything(svc: &crate::Service) -> Result<Value, String> {
+    let bar = &svc.bar;
     let _busy = bar.busy();
     let r = crate::cloud::conf_restore().await?;
     if r.get("ok").and_then(|b| b.as_bool()) != Some(true) {
@@ -318,9 +288,9 @@ pub async fn restore_everything(app: AppHandle) -> Result<Value, String> {
         &[],
     )
     .await;
-    let runner = folders::runner(&app);
+    let runner = &svc.runner;
     runner.reload(false).await;
-    let keys: Vec<String> = folders_keys(&runner).await;
+    let keys: Vec<String> = folders_keys(runner).await;
     for k in &keys {
         runner.request(k, false).await;
     }
@@ -340,7 +310,7 @@ pub async fn restore_everything(app: AppHandle) -> Result<Value, String> {
     }))
 }
 
-async fn folders_keys(r: &std::sync::Arc<folders::Runner>) -> Vec<String> {
+async fn folders_keys(r: &Arc<Runner>) -> Vec<String> {
     r.snapshot().await["pairs"]
         .as_array()
         .map(|a| {
@@ -357,8 +327,7 @@ async fn folders_keys(r: &std::sync::Arc<folders::Runner>) -> Vec<String> {
 /// learns where its backup lives (identity, never a secret), auto-sync is
 /// on, and the whole account appears as ~/Nextcloud (ewe-files: a mount,
 /// unless a synced folder is already there).
-#[tauri::command]
-pub async fn after_sign_in(app: AppHandle) -> Result<(), String> {
+pub async fn after_sign_in(svc: &crate::Service) -> Result<(), String> {
     let Some((server, user)) = crate::tools::cloud_meta() else {
         return Err("not signed in".into());
     };
@@ -379,19 +348,18 @@ pub async fn after_sign_in(app: AppHandle) -> Result<(), String> {
     .await;
     let _ = run_script("ewe-files", &["setup"]).await;
     let _ = crate::cloud::write_machine_record().await;
-    let r = folders::runner(&app);
+    let r = &svc.runner;
     r.creds.forget().await;
     r.reload(true).await;
     shell_poke("refresh").await;
     nudge();
-    crate::bar::bar(&app).refresh().await;
+    svc.bar.refresh().await;
     Ok(())
 }
 
 /// Sign-out's other half (the shell's too): the mount goes, and this
 /// machine stops syncing until the next sign-in. Files stay where they are.
-#[tauri::command]
-pub async fn after_sign_out(app: AppHandle) -> Result<(), String> {
+pub async fn after_sign_out(svc: &crate::Service) -> Result<(), String> {
     let _ = run_script("ewe-files", &["unmount"]).await;
     let _ = run_script("ewe-files", &["forget"]).await;
     let _ = run_tool(
@@ -401,11 +369,11 @@ pub async fn after_sign_out(app: AppHandle) -> Result<(), String> {
         &[],
     )
     .await;
-    let r = folders::runner(&app);
+    let r = &svc.runner;
     r.creds.forget().await;
     r.reload(false).await;
     shell_poke("refresh").await;
-    crate::bar::bar(&app).refresh().await;
+    svc.bar.refresh().await;
     Ok(())
 }
 

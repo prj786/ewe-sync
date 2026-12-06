@@ -30,8 +30,6 @@ jobs:
           components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
 
       - name: Frontend
         run: |
@@ -47,7 +45,7 @@ jobs:
           python3 - <<'PY'
           import json, re
           npm = json.load(open("package-lock.json"))["packages"]
-          cargo = open("src-tauri/Cargo.lock").read()
+          cargo = open("Cargo.lock").read()
           def crate(name):
               m = re.search(r'name = "%s"\nversion = "([^"]+)"' % re.escape(name), cargo)
               return m.group(1) if m else None
@@ -65,11 +63,15 @@ jobs:
           assert not bad, "major.minor differ (tauri build refuses this): " + "; ".join(bad)
           PY
 
+      # one cargo workspace: the back end (crates/sync-core), the Tauri app
+      # (src-tauri) and the libewe app (app/, docs/SYNC-LIBEWE.md); libewe
+      # opens Wayland, xkbcommon and Vulkan with dlopen, so it needs nothing
+      # more from apt
       - name: Rust
-        working-directory: src-tauri
         run: |
-          cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
 
       - name: Shell syntax
         run: |

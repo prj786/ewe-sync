@@ -59,7 +59,8 @@ build() {
 package() {
   cd "$srcdir/$pkgname-${_tag#v}"
 
-  install -Dm755 src-tauri/target/release/ewe-sync "$pkgdir/usr/bin/ewe-sync"
+  # one cargo workspace since 0.19 (crates/sync-core, src-tauri, app): one target/
+  install -Dm755 target/release/ewe-sync "$pkgdir/usr/bin/ewe-sync"
 
   install -Dm644 packaging/io.github.prj786.ewe-sync.desktop \
     "$pkgdir/usr/share/applications/io.github.prj786.ewe-sync.desktop"

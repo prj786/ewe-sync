@@ -43,7 +43,7 @@ python3 "$EWE/bin/ewe-conf" sync-status | python3 -c 'import json,sys; j=json.lo
 
 # the app's self-check, when a binary exists
 BIN=""
-for b in src-tauri/target/release/ewe-sync src-tauri/target/debug/ewe-sync "$(command -v ewe-sync || true)"; do
+for b in target/release/ewe-sync target/debug/ewe-sync "$(command -v ewe-sync || true)"; do
     [ -n "$b" ] && [ -x "$b" ] && { BIN="$b"; break; }
 done
 if [ -n "$BIN" ]; then

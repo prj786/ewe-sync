@@ -114,6 +114,7 @@ pub async fn fresh_creds() -> Option<Creds> {
 /// The credentials, cached for a few minutes so the remote-change poll does
 /// not start a Python process per folder per minute. `forget` drops them
 /// (a 401: the app password was revoked or rotated).
+#[derive(Default)]
 pub struct CredCache {
     slot: Mutex<Option<(Creds, Instant)>>,
 }
@@ -122,9 +123,7 @@ const CRED_TTL: Duration = Duration::from_secs(600);
 
 impl CredCache {
     pub fn new() -> Self {
-        Self {
-            slot: Mutex::new(None),
-        }
+        Self::default()
     }
 
     pub async fn get(&self) -> Option<Creds> {

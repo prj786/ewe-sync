@@ -23,10 +23,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager};
 use tokio::process::Command;
 use tokio::sync::{mpsc, Mutex};
 
+use crate::bar::Bar;
+use crate::events::{Emit, Event};
 use crate::ncapp;
 use crate::remote::{self, CredCache, Creds, DavErr};
 use crate::tools::{
@@ -537,7 +538,10 @@ fn sync_bookmarks(want: &[PathBuf], ours: &[String]) -> Vec<String> {
 // ── the runner ──────────────────────────────────────────────────────────────
 
 pub struct Runner {
-    app: AppHandle,
+    /// where `folders-status` (and the conflict notification's "show") go
+    emit: Emit,
+    /// the bar's glyph hears every change of state (there may be no window)
+    bar: Option<Arc<Bar>>,
     run_lock: Mutex<()>,
     state: Mutex<HashMap<String, PairState>>,
     extra: Mutex<(Vec<String>, Option<Value>)>, // (bookmarks, takeover)
@@ -551,10 +555,11 @@ pub struct Runner {
 }
 
 impl Runner {
-    pub fn new(app: AppHandle) -> Arc<Self> {
+    pub fn new(emit: Emit, bar: Option<Arc<Bar>>) -> Arc<Self> {
         let f = load_state();
         Arc::new(Self {
-            app,
+            emit,
+            bar,
             run_lock: Mutex::new(()),
             state: Mutex::new(f.pairs),
             extra: Mutex::new((f.bookmarks, f.takeover)),
@@ -778,11 +783,11 @@ impl Runner {
         let v = self.snapshot().await;
         let body = Self::public(&v).to_string();
         let _ = write_atomic(&public_path(), body.as_bytes());
-        // the bar's glyph (bar.rs) — there may be no page to hear the event
-        if let Some(bar) = self.app.try_state::<Arc<crate::bar::Bar>>() {
+        // the bar's glyph (bar.rs) — there may be no window to hear the event
+        if let Some(bar) = &self.bar {
             bar.note_folders(&v).await;
         }
-        let _ = self.app.emit("folders-status", v);
+        (self.emit)(Event::new("folders-status", v));
     }
 
     async fn effective_local(&self, p: &Pair) -> PathBuf {
@@ -829,7 +834,7 @@ impl Runner {
     pub async fn start(self: &Arc<Self>) {
         self.watch_conf().await;
         let me = self.clone();
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             loop {
                 tokio::time::sleep(poll_every()).await;
                 me.poll_remote().await;
@@ -879,7 +884,7 @@ impl Runner {
                     let me = self.clone();
                     let mins = p.interval.max(1);
                     let k = key.clone();
-                    self.tasks.lock().await.push(tokio::spawn(async move {
+                    self.tasks.lock().await.push(crate::rt::spawn(async move {
                         loop {
                             tokio::time::sleep(Duration::from_secs(mins * 60)).await;
                             me.request(&k, true).await;
@@ -892,7 +897,7 @@ impl Runner {
         if catch_up {
             let me = self.clone();
             let keys: Vec<String> = pairs.iter().map(Pair::key).collect();
-            self.tasks.lock().await.push(tokio::spawn(async move {
+            self.tasks.lock().await.push(crate::rt::spawn(async move {
                 tokio::time::sleep(start_delay()).await;
                 for k in keys {
                     me.request(&k, true).await;
@@ -947,7 +952,7 @@ impl Runner {
         }
         *self.conf_watcher.lock().await = Some(w);
         let me = self.clone();
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             while rx.recv().await.is_some() {
                 while let Ok(Some(())) =
                     tokio::time::timeout(Duration::from_secs(2), rx.recv()).await
@@ -994,7 +999,7 @@ impl Runner {
         }
         self.watchers.lock().await.push(w);
         let me = self.clone();
-        self.tasks.lock().await.push(tokio::spawn(async move {
+        self.tasks.lock().await.push(crate::rt::spawn(async move {
             while rx.recv().await.is_some() {
                 // quiet period: keep resetting while events arrive
                 while let Ok(Some(())) = tokio::time::timeout(DEBOUNCE, rx.recv()).await {}
@@ -1096,7 +1101,7 @@ impl Runner {
         let k = key.to_string();
         // detached from the trigger tasks: a reload must never abort a run
         // half way (its "running" flag would stick)
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             let _ = me.run(&k).await;
         });
     }
@@ -1204,7 +1209,7 @@ impl Runner {
     }
 
     fn notify_conflicts(&self, folder: &str, n: usize) {
-        let app = self.app.clone();
+        let emit = self.emit.clone();
         let title = format!(
             "{folder}: {n} file{} changed in two places",
             if n == 1 { "" } else { "s" }
@@ -1226,8 +1231,7 @@ impl Runner {
                 .output();
             if let Ok(o) = out {
                 if String::from_utf8_lossy(&o.stdout).trim() == "open" {
-                    crate::overview::deliver(&app, json!({ "pane": "folders" }));
-                    crate::tray::show_main(&app);
+                    emit(Event::new("show", json!({ "pane": "folders" })));
                 }
             }
         });
@@ -1492,21 +1496,15 @@ fn tail(stdout: &[u8], stderr: &[u8]) -> String {
     }
 }
 
-// ── commands ────────────────────────────────────────────────────────────────
+// ── what the window asks (the Tauri app's commands until 0.18) ───────────────
 
-pub fn runner(app: &AppHandle) -> Arc<Runner> {
-    app.state::<Arc<Runner>>().inner().clone()
-}
-
-#[tauri::command]
-pub async fn folders_list(app: AppHandle) -> Result<Value, String> {
-    Ok(runner(&app).snapshot().await)
+pub async fn folders_list(r: &Arc<Runner>) -> Result<Value, String> {
+    Ok(r.snapshot().await)
 }
 
 /// Save the whole list through ewe-conf (the one file carries it to every
 /// machine), rebuild the triggers, and start the folders that are new.
-#[tauri::command]
-pub async fn folders_set(app: AppHandle, pairs: Vec<Pair>) -> Result<Value, String> {
+pub async fn folders_set(r: &Arc<Runner>, pairs: Vec<Pair>) -> Result<Value, String> {
     for p in &pairs {
         p.validate()?;
     }
@@ -1518,7 +1516,6 @@ pub async fn folders_set(app: AppHandle, pairs: Vec<Pair>) -> Result<Value, Stri
         }
         seen.push(k);
     }
-    let r = runner(&app);
     r.check(&pairs, &HashMap::new()).await?;
     let before: Vec<String> = r.pairs.lock().await.iter().map(Pair::key).collect();
     write_pairs(&pairs).await?;
@@ -1550,21 +1547,18 @@ async fn write_pairs(pairs: &[Pair]) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub async fn folders_run(app: AppHandle, key: String) -> Result<Value, String> {
-    runner(&app).run(&key).await
+pub async fn folders_run(r: &Arc<Runner>, key: String) -> Result<Value, String> {
+    r.run(&key).await
 }
 
-#[tauri::command]
-pub async fn folders_run_all(app: AppHandle) -> Result<Value, String> {
-    Ok(runner(&app).run_all().await)
+pub async fn folders_run_all(r: &Arc<Runner>) -> Result<Value, String> {
+    Ok(r.run_all().await)
 }
 
 /// This machine's local path for a pair (the definition's path is the
 /// default shared by every machine).
-#[tauri::command]
 pub async fn folders_local_override(
-    app: AppHandle,
+    r: &Arc<Runner>,
     key: String,
     local: Option<String>,
 ) -> Result<Value, String> {
@@ -1573,7 +1567,6 @@ pub async fn folders_local_override(
             return Err("bad path".into());
         }
     }
-    let r = runner(&app);
     let pairs = r.pairs.lock().await.clone();
     let mut ov = HashMap::new();
     if let Some(l) = &local {
@@ -1590,9 +1583,7 @@ pub async fn folders_local_override(
 
 /// Pause or resume one folder on THIS machine — the account keeps it, other
 /// machines keep syncing it.
-#[tauri::command]
-pub async fn folders_pause(app: AppHandle, key: String, paused: bool) -> Result<Value, String> {
-    let r = runner(&app);
+pub async fn folders_pause(r: &Arc<Runner>, key: String, paused: bool) -> Result<Value, String> {
     {
         let mut st = r.state.lock().await;
         st.entry(key.clone()).or_default().paused = paused;
@@ -1608,14 +1599,12 @@ pub async fn folders_pause(app: AppHandle, key: String, paused: bool) -> Result<
 /// Resolve one conflict copy: `mine` renames the copy over the original
 /// (the next run uploads it); `theirs` deletes the copy (the server's
 /// version, already in place, wins). Only inside the pair's folder.
-#[tauri::command]
 pub async fn folders_resolve(
-    app: AppHandle,
+    r: &Arc<Runner>,
     key: String,
     path: String,
     keep: String,
 ) -> Result<Value, String> {
-    let r = runner(&app);
     let pair = r
         .pairs
         .lock()
@@ -1655,9 +1644,7 @@ pub async fn folders_resolve(
 /// app, stop it starting at login (its autostart entry is moved aside, kept),
 /// and add the same folders here. The files stay where they are; the first
 /// run reconciles them (files that match on both sides are not copied).
-#[tauri::command]
-pub async fn folders_takeover(app: AppHandle) -> Result<Value, String> {
-    let r = runner(&app);
+pub async fn folders_takeover(r: &Arc<Runner>) -> Result<Value, String> {
     let Some((server, _)) = cloud_meta() else {
         return Err("Sign in first.".into());
     };
@@ -1717,9 +1704,7 @@ pub async fn folders_takeover(app: AppHandle) -> Result<Value, String> {
 
 /// The user folders that are not connected yet — "keep these in your
 /// account" — with whether the account already has a folder of that name.
-#[tauri::command]
-pub async fn folders_suggest(app: AppHandle) -> Result<Value, String> {
-    let r = runner(&app);
+pub async fn folders_suggest(r: &Arc<Runner>) -> Result<Value, String> {
     let taken = r.locals().await;
     let blocked: Vec<PathBuf> = r.blocked().await.into_iter().map(|(p, _)| p).collect();
     let mut cands: Vec<(String, PathBuf)> = user_dirs()
@@ -1767,7 +1752,6 @@ pub async fn folders_suggest(app: AppHandle) -> Result<Value, String> {
 }
 
 /// How big a local folder is, counted for at most two seconds.
-#[tauri::command]
 pub async fn folder_size(path: String) -> Result<Value, String> {
     if path.contains("..") {
         return Err("bad path".into());
@@ -1782,12 +1766,10 @@ pub async fn folder_size(path: String) -> Result<Value, String> {
 
 /// A folder in the account, for the picker: its children and sizes, and at
 /// the root the account's free space.
-#[tauri::command]
-pub async fn remote_list(app: AppHandle, path: String) -> Result<Value, String> {
+pub async fn remote_list(r: &Arc<Runner>, path: String) -> Result<Value, String> {
     if path.contains("..") {
         return Err("bad path".into());
     }
-    let r = runner(&app);
     let Some(c) = r.creds.get().await else {
         return Err("Not signed in.".into());
     };
@@ -1804,9 +1786,7 @@ pub async fn remote_list(app: AppHandle, path: String) -> Result<Value, String> 
 
 /// Open a connected folder (or the whole account) in the file manager —
 /// the ewe browser when it is there. Only folders ewe-sync knows.
-#[tauri::command]
-pub async fn folder_open(app: AppHandle, path: String) -> Result<(), String> {
-    let r = runner(&app);
+pub async fn folder_open(r: &Arc<Runner>, path: String) -> Result<(), String> {
     let want = clean(&expand_local(&path));
     let mut known: Vec<PathBuf> = vec![clean(&account_folder())];
     known.extend(r.locals().await.iter().map(|p| clean(p)));

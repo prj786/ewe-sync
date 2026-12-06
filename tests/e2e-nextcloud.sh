@@ -19,7 +19,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 EWE="${EWE_REPO:-../ewe}"
-BIN="${EWE_SYNC_BIN:-src-tauri/target/debug/ewe-sync}"
+BIN="${EWE_SYNC_BIN:-target/debug/ewe-sync}"
 IMG="${EWE_SYNC_E2E_IMAGE:-docker.io/library/nextcloud:stable}"
 skip() { echo "skip: $*"; exit 0; }
 command -v podman >/dev/null || skip "no podman"
