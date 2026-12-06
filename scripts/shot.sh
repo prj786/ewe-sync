@@ -12,11 +12,12 @@
 #   - XDG_RUNTIME_DIR is a fresh folder and the session bus a private one
 #     (dbus-run-session): no keyring daemon, no shell IPC, no single instance
 #     reaching the live desktop
-#   - PATH starts with stubs that only log their arguments: qs (the bar's
-#     IPC), notify-send, nextcloudcmd, rclone, secret-tool, xdg-open
-#     ($SHOT_HOME/stub.log); EWE_REPO points at a tool folder with no tools
-#     unless SHOT_TOOLS names one, so the ewe tools come from /usr/bin and read
-#     the empty home (signed out)
+#   - PATH starts with stubs that only log their arguments ($SHOT_HOME/stub.log,
+#     scripts/stubs.sh): qs (the bar's IPC), notify-send, nextcloudcmd, rclone,
+#     secret-tool, xdg-open, ewe-browser, ewe-safe, nextcloud and the ewe tools;
+#     EWE_REPO points at a tool folder whose ewe-cloud, ewe-auth and ewe-mail
+#     answer "signed out" (unless SHOT_TOOLS names another), so only ewe-conf
+#     and friends come from /usr/bin, reading the empty home
 # <theme-dir> holds quickshell/theme-tokens.json (ewe/bin/ewe-theme build
 # --conf /nonexistent --scheme ewe-dark --json <dir>/quickshell/theme-tokens.json
 # --css /dev/null); it is copied into the throwaway config.
@@ -37,12 +38,10 @@ cleanup() {
   if [ -n "$own_home" ]; then rm -rf "$home" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
-mkdir -p "$home/.config/quickshell" "$home/.local/share" "$home/.local/state" "$home/.cache" "$home/stubs" "$home/no-tools/bin"
+mkdir -p "$home/.config/quickshell" "$home/.local/share" "$home/.local/state" "$home/.cache"
 cp "$theme/quickshell/theme-tokens.json" "$home/.config/quickshell/theme-tokens.json"
-for s in qs notify-send nextcloudcmd rclone secret-tool xdg-open ewe-browser ewe-safe ewe-safe-app; do
-  printf '#!/bin/sh\necho "%s $*" >> "%s/stub.log"\nexit 0\n' "$s" "$home" > "$home/stubs/$s"
-  chmod +x "$home/stubs/$s"
-done
+. "$(dirname "$(readlink -f "$0")")/stubs.sh"
+make_stubs "$home"
 
 env -i HOME="$home" PATH="$home/stubs:/usr/bin" XDG_RUNTIME_DIR="$rt" \
   XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" XDG_STATE_HOME="$home/.local/state" \
