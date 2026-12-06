@@ -727,6 +727,17 @@ browser's `ewe-sync.ts`, ewe Settings (`--pane`); the files under `~/.local/stat
 
 ## Status
 
+- 2026-12-06: **phase 4, the switch** (the owner: "yes release sync"), branch
+  `feat/libewe-switch`, **0.19.0-beta**: libewe `feat/sync-port` merged to libewe main
+  (prj786/libewe#2, `b5d53c6`, with a rustdoc link fix) and pinned (both lines of
+  `app/Cargo.toml`, the root `[patch.crates-io] iced_tiny_skia`); the local `.cargo/config.toml`
+  gone; the page and the Tauri app removed, the icons and font licences in `packaging/`;
+  package, binary and app id `ewe-sync`; PKGBUILD/CI/release without Node, WebKit, GTK or
+  appindicator (the package installs the same files at the same paths; the binary links libc,
+  libm and libgcc_s only). The guard was **kept and narrowed** (see "Phase 4"): proven sealed
+  off — 0.18 `--hidden` then the new build in one home → the new one reads ("an older ewe Sync
+  still runs"); two processes of the same new file on two buses → the second reads through the
+  lock, not the guard. The Cargo.lock lost tauri and WebKit (−2,800 lines).
 - 2026-12-06: **phase 3 integrated** on `int/sync-phase2` (merge f6ba69f + the commits after it;
   libewe `feat/sync-port` 6851dec, 449149a): parity of 85 scenes + 22 narrow ones × 2 themes (214 shots)
   beside 0.18 (`scratchpad/sync-port/p3/side/`), the narrow tier on every pane, Mail's menu

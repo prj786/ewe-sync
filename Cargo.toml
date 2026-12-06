@@ -10,7 +10,7 @@ members = [
 # crate in third_party/iced_tiny_skia, and every app on libewe patches it in the same
 # way until iced ships the fixes. The rev is the one app/Cargo.toml pins for libewe.
 [patch.crates-io]
-iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "60830c325c3b17438c210daee5a537fb5f70fb68" }
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "b5d53c629f1a5dabdadae829c9ab348b82307a0f" }
 
 # The release profile (the Tauri app's until 0.18; profiles in a member manifest
 # are ignored, so it lives here).
