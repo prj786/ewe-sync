@@ -17,6 +17,8 @@
 pub mod account;
 pub mod app;
 pub mod machine;
+pub mod google;
+pub mod mail;
 pub mod model;
 pub mod services;
 pub mod style;

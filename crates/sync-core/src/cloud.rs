@@ -170,12 +170,12 @@ pub async fn cloud_avatar() -> Result<Value, String> {
     }
 }
 
-const AVATAR_MAX: usize = 4 * 1024 * 1024;
+pub(crate) const AVATAR_MAX: usize = 4 * 1024 * 1024;
 
 /// `data:<image type>;base64,…` for the bytes of a picture, None when it is
 /// empty, too big or not a PNG / JPEG / GIF / WebP / SVG. The type comes from
 /// the bytes (a server's error page saved as .png must not become an image).
-fn avatar_data_url(bytes: &[u8], declared: &str) -> Option<String> {
+pub(crate) fn avatar_data_url(bytes: &[u8], declared: &str) -> Option<String> {
     use base64::Engine as _;
     if bytes.is_empty() || bytes.len() > AVATAR_MAX {
         return None;

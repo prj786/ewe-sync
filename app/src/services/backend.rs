@@ -53,6 +53,19 @@ pub enum Cmd {
     AfterSignIn,
     AfterSignOut,
     ConfRestore,
+    // ── Mail and Google (phase 2c: crate::mail, crate::google) ──
+    MailAccounts,
+    MailAutoconfig(String),
+    /// the passwords inside are `Secret`s: never printed
+    MailLogin(Box<crate::mail::Login>),
+    MailLogout(String),
+    MailUnseen,
+    GoogleClientInfo,
+    GoogleStatus,
+    GoogleLogin,
+    GoogleLogout,
+    /// the Google profile's picture (an https URL) as a `data:` URL
+    GooglePicture(String),
 }
 
 impl Cmd {
@@ -85,6 +98,16 @@ impl Cmd {
             Cmd::AfterSignIn => "after_sign_in",
             Cmd::AfterSignOut => "after_sign_out",
             Cmd::ConfRestore => "conf_restore",
+            Cmd::MailAccounts => "mail_accounts",
+            Cmd::MailAutoconfig(_) => "mail_autoconfig",
+            Cmd::MailLogin(_) => "mail_login",
+            Cmd::MailLogout(_) => "mail_logout",
+            Cmd::MailUnseen => "mail_unseen",
+            Cmd::GoogleClientInfo => "google_client_info",
+            Cmd::GoogleStatus => "google_status",
+            Cmd::GoogleLogin => "google_login",
+            Cmd::GoogleLogout => "google_logout",
+            Cmd::GooglePicture(_) => "google_picture",
         }
     }
 }
@@ -168,6 +191,28 @@ async fn live(svc: Arc<Service>, cmd: Cmd) -> Answer {
         Cmd::AfterSignIn => unit(overview::after_sign_in(&svc).await),
         Cmd::AfterSignOut => unit(overview::after_sign_out(&svc).await),
         Cmd::ConfRestore => cloud::conf_restore().await,
+        Cmd::MailAccounts => accounts::mail_accounts().await,
+        Cmd::MailAutoconfig(email) => accounts::mail_autoconfig(email).await,
+        Cmd::MailLogin(l) => {
+            let extra = l.extra();
+            let l = *l;
+            accounts::mail_login(
+                l.host,
+                l.port,
+                l.user,
+                l.password.expose().to_string(),
+                Some(l.starttls),
+                Some(extra),
+            )
+            .await
+        }
+        Cmd::MailLogout(id) => accounts::mail_logout(Some(id)).await,
+        Cmd::MailUnseen => accounts::mail_unseen().await,
+        Cmd::GoogleClientInfo => accounts::google_client_info().await,
+        Cmd::GoogleStatus => accounts::google_status().await,
+        Cmd::GoogleLogin => accounts::google_login(&svc.emit).await,
+        Cmd::GoogleLogout => accounts::google_logout().await,
+        Cmd::GooglePicture(url) => accounts::google_picture(url).await,
     }
 }
 

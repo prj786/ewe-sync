@@ -3,14 +3,17 @@
 
 pub mod account;
 pub mod machine;
+pub mod accounts;
+pub mod google;
 pub mod machines;
+pub mod mail;
 pub mod overview;
 pub mod pending;
 pub mod rail;
 
 use ewe::app::Core;
 use ewe::prelude::*;
-use ewe::widget::{RAIL_COMPACT_BELOW, app_shell, container, modal, toaster};
+use ewe::widget::{RAIL_COMPACT_BELOW, app_shell, container, modal, toaster, with_sheet};
 
 use crate::app::{Message, Pane, SyncApp};
 
@@ -33,13 +36,20 @@ pub fn window<'a>(app: &'a SyncApp, core: &'a Core) -> Element<'a, Message> {
         Pane::Machines => machines::view(app, w),
         Pane::Machine => machine::view(app, w),
         Pane::Account => account::view(app, w),
+        Pane::Mail => mail::view(app, w),
+        Pane::Google => google::view(app, w),
         p => pending::view(p, app.signed_in()),
     };
-    // a dialog dims the whole window, the rail too; toasts stay above it
-    // (the page's z-order: scrim 40, dialog 50, toasts 60)
-    let dialog = machine::dialog(app).or_else(|| account::dialog(app));
+    // a pane's sheet beside the page; a dialog dims the whole window, the
+    // rail and the sheet too; toasts stay above it (the page's z-order:
+    // scrim 40, dialog 50, toasts 60)
+    let sheet = mail::sheet_of(app);
+    let dialog = machine::dialog(app)
+        .or_else(|| account::dialog(app))
+        .or_else(|| mail::dialog_of(app));
+    let shell = app_shell(rail::view(app, compact), content);
     let shell = toaster(
-        modal(app_shell(rail::view(app, compact), content), dialog),
+        modal(with_sheet(shell, sheet), dialog),
         &app.toasts,
         Message::Toast,
     );
