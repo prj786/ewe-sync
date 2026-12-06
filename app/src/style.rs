@@ -88,3 +88,50 @@ pub fn note<'a>(words: impl Into<String>) -> Element<'a, Message> {
         .padding(Padding::from([0.0, s.space_s]))
         .into()
 }
+
+// ── the narrow tier (phase 2d) ─────────────────────────────────────────────
+// app.css `@media (max-width: 480px)`: the page gives back its side padding
+// (16px), a title wraps, a row's trailing part drops under its text when the
+// text would be narrower than 6 × control-md (`.page .ewe-row { flex-wrap:
+// wrap }`), an alert's actions wrap (libewe does that by itself). Every pane
+// builds its page with [`page`] and its settings rows with [`row`], passing
+// the width `view::width` gives (the window's, or a shot's root).
+
+/// Below 480px of window (or shot root) width.
+pub fn narrow(width: f32) -> bool {
+    width < ewe::widget::NARROW_BELOW
+}
+
+/// A pane's page (`.page`): libewe's, in its narrow tier below 480px.
+pub fn page<'a>(width: f32) -> ewe::widget::Page<'a, Message> {
+    ewe::widget::page().narrow(narrow(width))
+}
+
+/// A settings row (`.page .ewe-row`): title and description wrap instead of
+/// ending in an ellipsis, and below 480px the trailing part (a value, a
+/// badge, the free-space meter) drops to a line of its own under the text
+/// when it doesn't fit beside it. Add the lead, description, trailing parts
+/// and `on_press` as on any `list_row`.
+pub fn row<'a>(title: impl Into<String>, width: f32) -> ewe::widget::ListRow<'a, Message> {
+    ewe::widget::list_row(title)
+        .wrap(true)
+        .wrap_trailing(narrow(width))
+}
+
+/// `.welcome { border-color: accent-subtle }` (the welcome-back and the
+/// first-computer cards): the card's 1px outline in the accent wash, drawn
+/// over its own `border-subtle` one at the same place.
+pub fn accent_outline<'a>(card: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    let t = ewe::theme::tokens();
+    let (bw, radius) = (t.shape.border_1, t.shape.rounded);
+    let line = container(ewe::widget::space())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .class(ewe::theme::Container::custom(move |th: &ewe::Theme| {
+            ewe::iced::widget::container::Style {
+                border: ewe::theme::outline(th.colors().accent_subtle, bw, radius),
+                ..Default::default()
+            }
+        }));
+    ewe::widget::stack![card.into(), line].into()
+}

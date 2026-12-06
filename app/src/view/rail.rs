@@ -47,7 +47,8 @@ fn who<'a>(app: &'a SyncApp, compact: bool) -> Element<'a, Message> {
             Dot::Offline => Presence::Offline,
         });
     if name.is_empty() {
-        face = face.icon("user");
+        // the user icon on the accent wash, as the page's plain `.ewe-avatar`
+        face = face.icon("user").accent();
     } else if let Some(h) = &app.avatar {
         face = face.image(h.clone());
     } else {

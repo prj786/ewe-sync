@@ -5,17 +5,16 @@
 use ewe::iced::widget::Column;
 use ewe::prelude::*;
 use ewe::widget::{
-    Density, SkeletonShape, badge, button, container, empty_state, icon_button, list, list_row,
-    page, row, skeleton,
+    Density, SkeletonShape, badge, button, container, empty_state, icon_button, list, row, skeleton,
 };
 
 use crate::app::{Message, Pane, SyncApp};
 use crate::model::{self, Busy};
 use crate::style;
 
-pub fn view<'a>(app: &'a SyncApp) -> Element<'a, Message> {
+pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     let signed_in = app.signed_in();
-    let mut p = page()
+    let mut p = style::page(width)
         .title("Computers")
         .description("The computers signed in to your account. Each one gets the newest settings any of them saved.");
     if signed_in {
@@ -64,8 +63,7 @@ pub fn view<'a>(app: &'a SyncApp) -> Element<'a, Message> {
         let latest = app.sync["remote_machine"].as_str().unwrap_or("");
         style::well(app.machines.iter().map(|m| {
             let me = model::is_me(m, &app.me);
-            let mut r = list_row(m.name.clone())
-                .wrap(true)
+            let mut r = style::row(m.name.clone(), width)
                 .description(model::machine_line(m, now))
                 .tile("laptop")
                 .active(me)

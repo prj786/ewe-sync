@@ -124,7 +124,8 @@ model.rs             the back end's answers as types (Cloud, Folders, Browser, S
                      and stores.js in Rust: attention (Need), nav_counts, status_line,
                      folder_error, settings_error, fmt_bytes, fmt_time, Overview's row words
 style.rs             the page's own rules libewe draws otherwise (group header in its own
-                     letters, the rows' extra 2px, the secondary trail, the note)
+                     letters, the rows' extra 2px, the secondary trail, the note) and the
+                     narrow tier (`narrow`, `page`, `row`; `accent_outline`, phase 2d)
 services/backend.rs  Cmd (one per page command) → Live (sync-core on its runtime) or Mock
 services/mock.rs     devmock.js in Rust (the same query parameters), scrubbed of real data
 services/events.rs   the back end's Emit → one channel → Message::Event
@@ -138,6 +139,7 @@ view/overview.rs     Overview, every state
 view/machines.rs     Computers
 view/pending.rs      the phase-2 panes' headers (Folders, Settings & apps, Account, Mail, Google)
 tests/ui.rs          the window under ewe::test
+tests/narrow.rs      the < 480px tier, the browser alert's tooltip (phase 2d)
 ```
 
 ## What is new underneath
@@ -180,7 +182,13 @@ How to add a pane's piece (phase 2): a `Cmd` in `services/backend.rs` (and its m
 `SyncApp`, the view in `view/<pane>.rs`, words verbatim from the `.svelte` file, a scene in
 `app::scene()` matching the reference recipe, a test in `tests/ui.rs`. Dialogs: libewe
 `dialog()` / `alert_dialog()` in `modal(..)` around the shell in `view/mod.rs`; sheets:
-`with_sheet(..)`; menus: `menu_button(..)`.
+`with_sheet(..)`; menus: `menu_button(..)`. The narrow tier (phase 2d): build the pane's page
+with `style::page(w)` and its settings rows with `style::row(title, w)` (it wraps title and
+description and, below 480px, drops a wide trailing part under the text), where `w` is the
+width `view::window` already computes (`view::width`: the window's, or `--shot-width`) —
+pass it in the pane's arm, as `machines::view(app, w)` does. Alerts wrap their actions by
+themselves; cards in the pane say `card().in_pane(true)` (`surface-overlay`, the page's
+`.ewe-appwin__pane .ewe-card`).
 
 ## Shots
 
@@ -242,6 +250,12 @@ done; done
 scripts/shot.sh target/release/ewe-sync-next $F/theme-dark $F/new/narrow600-overview-dark.png --shot=overview --shot-width=600
 ```
 
+Narrow scenes are the same scenes at `--shot-width=420` (the < 480px tier) or `600` (the
+compact rail only). Phase 2d added 0.18 references for them beside the phase-0 ones, same
+recipe and scrubbed mock (`webshot.sh`, 420 × 720 unless named 600): `narrow420-{machines,
+machines-out,machines-empty,overview-needs,overview-new,overview-first,overview-out}`,
+`narrow600-overview-needs` (the scratchpad's `sync-port/p2-narrow/ref/`).
+
 Scenes phase 1 answers: `overview`, `overview-out`, `overview-needs`, `overview-offline`,
 `overview-new`, `overview-first`, `overview-syncing` (Sync now pressed, the answer never comes),
 `overview-toast` (the first switch turned off: its toast), `machines`, `machines-empty`,
@@ -266,7 +280,7 @@ Raw runs: the scratchpad's `sync-port/perf/*.log`. The first mock run painted at
 mock's SVG avatar was rasterised with `load_system_fonts()` (every system font scanned on the
 worker, ~500 ms); `services/avatar.rs` now loads libewe's embedded faces only.
 
-## libewe changes (branch `feat/sync-port` off libewe main `60830c3`, worktree `.wt/libewe-sync`, commit `6102170`, local)
+## libewe changes (branch `feat/sync-port` off libewe main `60830c3`, worktree `.wt/libewe-sync`, commit `6102170`, local; phase 2d: `feat/sync-port-polish` on top of it)
 
 The app builds against it through a local, uncommitted `.cargo/config.toml`
 (`[patch."https://github.com/prj786/libewe"] libewe = { path = … }`); app/Cargo.toml pins main
@@ -288,31 +302,60 @@ Checked on the branch: libewe's tests pass, clippy and fmt clean, the gallery go
 match — the two focus shots differ on this box with libewe main's own sources too (the focus
 page's Japanese line takes the machine's fallback face, libewe AGENTS.md).
 
+**Phase 2d** — branch `feat/sync-port-polish` off `feat/sync-port` (`0bb49d1`), worktree
+`.wt/libewe-sync-polish`, local. The 2d app branch (`sync/narrow`) builds against it (its own
+`.cargo/config.toml`); the other phase-2 branches against `feat/sync-port`, which this branch
+contains, so merging it into `feat/sync-port` first is a fast-forward and every branch builds.
+Each addition is opt-in or invisible where it fits: the gallery goldens did not move.
+
+- **Rich text tests can read** (`widget::rich`): `ewe::widget::rich_text` / `rich_text!` /
+  `Rich` are now libewe's — iced's rich text, drawn as iced draws it, reporting its whole line
+  and each span to widget operations, so `has_text("Sam")` finds a bold name and a toast's
+  `**bold**` part is found too (the toast, Markdown and the Bluetooth card use it). The app's
+  Overview uses it (`ewe::widget::{Rich, rich_text, span}`, no longer `ewe::iced::widget`).
+- **Avatar**: `Avatar::accent()` — the accent wash for an icon too (the rail signed out).
+- **List row**: `ListRow::wrap_trailing(bool)` — the trailing part drops to its own line under
+  the text, at the row's start, when the text would be narrower than `list::text_basis()`
+  (`6 × control-md`) beside it: CSS `flex-wrap: wrap` with the text's `flex: 1 1 basis`
+  (a small layout widget, `Fold`; wide enough, the row is drawn as before).
+- **Page**: `Page::narrow(bool)`, `widget::NARROW_BELOW` (480), `Core::narrow()` — 16px sides
+  instead of 24, the title wraps.
+- **Inline alert**: the actions wrap onto another line when they don't fit (always; nothing
+  moves while they fit).
+- **Card**: `Card::in_pane(bool)` — `surface-overlay` at rest, as the pane's lists: the page's
+  `.ewe-appwin__pane .ewe-card` (ewe Settings and Komble have the same rule). Phase 1 drew
+  Overview's three cards on `surface-raised`, the pane's own fill, so they did not stand off
+  it as 0.18's do.
+- API.md ("The narrow tier", `rich_text`, the avatar's wash, `in_pane`) and GUIDE.md
+  (`core.narrow()`, `has_text`) say so; a test for each (`tests/content.rs`, `test.rs`).
+
 ### Gaps found, not changed (for the lead)
 
 - **iced borders take no layout space**: a list well, an alert and a card with a 1px border are
   2px shorter than the CSS box (`border-box` adds the border): every well on Overview is 2px
-  shorter than 0.18's. Fix in libewe (pad by the border width) — goldens move.
+  shorter than 0.18's. Fix in libewe (pad by the border width) — goldens move, and ewe Files'
+  look with them: left as it is (2d), a decision for the lead/owner.
 - **Overlines are upper-cased** by `typography::overline`; the apps' vendored
   `components.css` says "no `text-transform: uppercase` anywhere: overlines keep their letters"
   while the design bundle has `uppercase`. ewe Sync draws its own (`style::group_header`);
-  the lead/owner decides which is right.
-- `ewe::test`'s `has_text` does not see inside `rich_text` spans (bold names in a line, a
-  toast's `**bold**`).
-- An avatar with an icon is always neutral (the Avatar card); 0.18's rail drew the user icon
-  on the accent wash when signed out.
+  the lead/owner decides which is right (2d left it: changing it moves every golden).
 - The page's scrollbar is always drawn when the page overflows; WebKit's overlay bar is hidden
-  until you scroll (as in ewe Files' known differences).
+  until you scroll (as in ewe Files' known differences). iced 0.14's scrollable has no
+  auto-hiding mode and libewe adds none: left as it is (2d).
 
 ## Known differences (phase 1)
 
 - The rail shows "ewe Sync 0.18.0-beta" in Geist Mono at its foot, as the Tauri app does (the
   devmock references have none: `getVersion()` is Tauri's).
-- Wells and alerts 2px shorter (above); the welcome card's border is `border-subtle`, 0.18's
-  `accent-subtle`; the browser alert has no hover tooltip with the error's first line yet.
-- Narrow < 480px: rows keep their trail on the line (0.18 wraps it under), the page keeps 24px
-  sides (0.18: 16px) — phase 2d.
-- Signed out, the rail's avatar is neutral grey (0.18: the accent wash).
+- Wells and alerts 2px shorter (above), so everything under the first well sits a few px
+  higher; the page's scrollbar shows while the page overflows (above).
+- The browser alert's tooltip (the error's first line, 2d) shows over the whole alert, the
+  page's only over its sentence: a libewe alert takes its description as words, not an element.
+- A line of text may break one word earlier or later than WebKit's (text measured by
+  cosmic-text): "Choose / which ones", "keyboard" in the signed-out card.
+- 2d made these match: the < 480px tier (16px sides, wide trails under their row, wrapping
+  actions), the welcome and first-computer cards' `accent-subtle` outline, Overview's cards
+  on `surface-overlay`, the signed-out rail avatar on the accent wash.
 
 ## Status
 
@@ -329,3 +372,11 @@ page's Japanese line takes the machine's fallback face, libewe AGENTS.md).
   `avatar`, `tests/ui.rs`) + 27 in the core. Shots of every phase-1 scene beside 0.18's in both
   themes match but for "Known differences". **Next**: phase 2 (2a–2d in parallel), then
   phase 3.
+- 2026-12-06: **phase 2d built** on `sync/narrow` (off `feat/sync-libewe`; needs libewe
+  `feat/sync-port-polish`, see "libewe changes"): the < 480px tier for the rail, Overview and
+  Computers through `style::{narrow, page, row}` (the other panes use the same: "How to add a
+  pane's piece"), the welcome card's outline (`style::accent_outline`), the cards on
+  `surface-overlay`, the signed-out rail avatar on the accent wash, the browser alert's
+  tooltip; 8 tests in `tests/narrow.rs`. Shots at 420 and 600 (and 1280: nothing moved) beside
+  0.18's in both themes match but for "Known differences" (the scratchpad's
+  `sync-port/p2-narrow/side2/`).

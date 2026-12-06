@@ -7,13 +7,11 @@
 
 use ewe::iced::Pixels;
 use ewe::iced::font::Weight;
-use ewe::iced::widget::text::Rich;
-use ewe::iced::widget::{rich_text, span};
 use ewe::prelude::*;
 use ewe::theme::Text as TextClass;
 use ewe::widget::{
-    Density, Thresholds, avatar, badge, button, card, checkbox, column, container, helper_line,
-    inline_alert, list_row, meter, page, row, spinner, switch,
+    Density, Rich, Thresholds, avatar, badge, button, card, checkbox, column, container,
+    helper_line, inline_alert, meter, rich_text, row, span, spinner, switch, tooltip,
 };
 
 use crate::app::{Message, Pane, SyncApp};
@@ -23,13 +21,12 @@ use crate::style;
 const SIGNED_IN: &str = "Everything your account keeps, and whether it’s up to date.";
 const SIGNED_OUT: &str = "One account for everything that’s yours.";
 
-pub fn view<'a>(app: &'a SyncApp, _width: f32) -> Element<'a, Message> {
+pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     let signed_in = app.signed_in();
     let welcome = app.welcome_shown();
-    let mut p =
-        page()
-            .title("Overview")
-            .description(if signed_in { SIGNED_IN } else { SIGNED_OUT });
+    let mut p = style::page(width)
+        .title("Overview")
+        .description(if signed_in { SIGNED_IN } else { SIGNED_OUT });
     if signed_in && !welcome {
         p = p.action(sync_now(app));
     }
@@ -49,17 +46,17 @@ pub fn view<'a>(app: &'a SyncApp, _width: f32) -> Element<'a, Message> {
     }
 
     if welcome {
-        p = p.push(welcome_card(app, now));
+        p = p.push(style::accent_outline(welcome_card(app, now)));
     } else if model::is_first_machine(app.cloud.as_ref(), &app.sync, app.folders.as_ref())
         && !app.prefs.start_dismissed
     {
-        p = p.push(first_card(app));
+        p = p.push(style::accent_outline(first_card(app)));
     }
 
-    p = p.push(account(app));
+    p = p.push(account(app, width));
     p = p.push(style::group(
         "On this computer",
-        on_this_computer(app, &needs, now),
+        on_this_computer(app, &needs, now, width),
         false,
     ));
     p.push(style::note("Every computer you sign in to gets the same things. Each one can turn any of them off for itself."))
@@ -89,7 +86,7 @@ fn promise_line<'a>(glyph: &'a str, strong: &str, rest: &str) -> Element<'a, Mes
     let t = ewe::theme::tokens();
     let s = &t.size;
     let c = &t.color;
-    let words: Rich<'a, (), Message, ewe::Theme> = rich_text([
+    let words: Rich<'a, (), Message> = rich_text([
         span(strong.to_string())
             .font(ewe::font::sans(Weight::Medium))
             .color(ewe::theme::color(c.text_primary)),
@@ -121,6 +118,7 @@ fn lines<'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {
 /// Signed out: what signing in brings.
 fn promise<'a>() -> Element<'a, Message> {
     card()
+        .in_pane(true)
         .accent_icon("cloud")
         .title("Sign in once. Everything follows.")
         .description(
@@ -157,6 +155,12 @@ fn needs_you<'a>(needs: &[Need], offline: bool, now: jiff::Timestamp) -> Element
         ));
     }
     for it in needs {
+        // the browser's: one plain sentence; what the browser reported (often
+        // a server error) stays a hover away for the curious
+        let tip = match it {
+            Need::Browser { raw } => model::first_line(raw),
+            _ => String::new(),
+        };
         let alert = match it {
             Need::Conflict { key, name, files } => {
                 let (file, _) = model::conflict_file(files.first().map(String::as_str).unwrap_or(""));
@@ -214,7 +218,11 @@ fn needs_you<'a>(needs: &[Need], offline: bool, now: jiff::Timestamp) -> Element
                 .description("Try again to send this computer’s bookmarks, history and tabs to your account.")
                 .action(button("Try again").size(sm).on_press(Message::SyncNow)),
         };
-        col = col.push(alert);
+        col = col.push(if tip.is_empty() {
+            Element::from(alert)
+        } else {
+            tooltip(alert, tip).into()
+        });
     }
     col.into()
 }
@@ -305,6 +313,7 @@ fn welcome_card<'a>(app: &'a SyncApp, now: jiff::Timestamp) -> Element<'a, Messa
             .on_press(Message::BringBack)
     };
     card()
+        .in_pane(true)
         .accent_icon("cloud-download")
         .title("Welcome back")
         .description(desc)
@@ -322,6 +331,7 @@ fn welcome_card<'a>(app: &'a SyncApp, now: jiff::Timestamp) -> Element<'a, Messa
 fn first_card<'a>(app: &'a SyncApp) -> Element<'a, Message> {
     let s = ewe::theme::tokens().size;
     let mut c = card()
+        .in_pane(true)
         .accent_icon("sparkles")
         .title("Keep your files in your account")
         .description(
@@ -403,7 +413,7 @@ fn first_card<'a>(app: &'a SyncApp) -> Element<'a, Message> {
 }
 
 /// The account: who, where, how much room.
-fn account<'a>(app: &'a SyncApp) -> Element<'a, Message> {
+fn account<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let c = app.cloud.as_ref().cloned().unwrap_or_default();
@@ -422,8 +432,7 @@ fn account<'a>(app: &'a SyncApp) -> Element<'a, Message> {
                 .unwrap_or_default(),
         ),
     };
-    let mut r = list_row(name)
-        .wrap(true)
+    let mut r = style::row(name, width)
         .active(true)
         .description(format!(
             "{} · {}",
@@ -434,7 +443,7 @@ fn account<'a>(app: &'a SyncApp) -> Element<'a, Message> {
         .density(Density::Tall);
     if let Some(q) = c.quota.filter(|q| q.total > 0.0) {
         let pct = q.relative.clamp(0.0, 100.0).round() as f32;
-        let words: Rich<'a, (), Message, ewe::Theme> = rich_text([
+        let words: Rich<'a, (), Message> = rich_text([
             span(format!("{} free", model::fmt_bytes(q.total - q.used)))
                 .font(ewe::font::sans(Weight::Medium))
                 .color(ewe::theme::color(t.color.text_primary)),
@@ -462,14 +471,14 @@ fn on_this_computer<'a>(
     app: &'a SyncApp,
     needs: &[Need],
     now: jiff::Timestamp,
+    width: f32,
 ) -> Element<'a, Message> {
     let enabled = app
         .sync
         .get("enabled")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false);
-    let settings = list_row("Settings & apps")
-        .wrap(true)
+    let settings = style::row("Settings & apps", width)
         .description(model::settings_text(&app.sync, now))
         .tile("sliders-horizontal")
         .trailing(
@@ -479,8 +488,7 @@ fn on_this_computer<'a>(
             ),
         );
     let b = app.browser.as_ref();
-    let browser = list_row("ewe Browser")
-        .wrap(true)
+    let browser = style::row("ewe Browser", width)
         .description(model::browser_text(b, now))
         .tile("globe")
         .trailing(
@@ -491,23 +499,20 @@ fn on_this_computer<'a>(
         );
     let safe_text = model::safe_text(app.safe.as_ref(), now);
     let passwords = if app.safe.as_ref().is_some_and(|s| s.installed) {
-        list_row("Passwords")
-            .wrap(true)
+        style::row("Passwords", width)
             .description(safe_text)
             .tile("lock")
             .trailing(style::trail("Open ewe Safe"))
             .trailing(style::chevron())
             .on_press(Message::OpenSafe)
     } else {
-        list_row("Passwords")
-            .wrap(true)
+        style::row("Passwords", width)
             .description(safe_text)
             .tile("lock")
     };
     let f = app.folders.as_ref();
     let folder_needs = needs.iter().filter(|n| n.route() == "folders").count();
-    let mut folders = list_row("Folders")
-        .wrap(true)
+    let mut folders = style::row("Folders", width)
         .description(model::folders_text(f, needs))
         .tile("folder")
         .on_press(Message::Go(Pane::Folders));

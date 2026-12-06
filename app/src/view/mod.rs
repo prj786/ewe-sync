@@ -28,7 +28,7 @@ pub fn window<'a>(app: &'a SyncApp, core: &'a Core) -> Element<'a, Message> {
     let compact = w < RAIL_COMPACT_BELOW;
     let content: Element<'a, Message> = match app.pane {
         Pane::Overview => overview::view(app, w),
-        Pane::Machines => machines::view(app),
+        Pane::Machines => machines::view(app, w),
         p => pending::view(p, app.signed_in()),
     };
     let shell = toaster(
