@@ -11,7 +11,7 @@ use ewe::prelude::*;
 use ewe::theme::Text as TextClass;
 use ewe::widget::{
     Density, Rich, Thresholds, avatar, badge, button, card, checkbox, column, container,
-    helper_line, inline_alert, meter, rich_text, row, span, spinner, switch, tooltip,
+    helper_line, inline_alert, meter, rich_text, row, span, spinner, switch,
 };
 
 use crate::app::{Message, Pane, SyncApp};
@@ -122,16 +122,31 @@ fn promise<'a>() -> Element<'a, Message> {
         .accent_icon("cloud")
         .title("Sign in once. Everything follows.")
         .description(
-            "Your settings, your apps, your browser, your passwords and your folders live in your own Nextcloud. \
+            "Your settings, your apps, your passwords and your folders live in your own Nextcloud. \
              Sign in on any computer and they come back.",
         )
         .push(lines(vec![
-            promise_line("sliders-horizontal", "Settings & apps", "your look, bar, displays, keyboard and the apps you use"),
-            promise_line("globe", "ewe Browser", "bookmarks, history and the tabs open on your other computers"),
-            promise_line("lock", "Passwords", "ewe Safe keeps them encrypted in your account"),
-            promise_line("folder", "Folders", "Documents, Desktop, any folder you choose"),
+            promise_line(
+                "sliders-horizontal",
+                "Settings & apps",
+                "your look, bar, displays, keyboard and the apps you use",
+            ),
+            promise_line(
+                "lock",
+                "Passwords",
+                "ewe Safe keeps them encrypted in your account",
+            ),
+            promise_line(
+                "folder",
+                "Folders",
+                "Documents, Desktop, any folder you choose",
+            ),
         ]))
-        .action(button("Sign in").primary().on_press(Message::Go(Pane::Account)))
+        .action(
+            button("Sign in")
+                .primary()
+                .on_press(Message::Go(Pane::Account)),
+        )
         .into()
 }
 
@@ -155,55 +170,86 @@ fn needs_you<'a>(needs: &[Need], offline: bool, now: jiff::Timestamp) -> Element
         ));
     }
     for it in needs {
-        // the browser's: one plain sentence; what the browser reported (often
-        // a server error) stays a hover away for the curious
-        let tip = match it {
-            Need::Browser { raw } => model::first_line(raw),
-            _ => String::new(),
-        };
         let alert = match it {
             Need::Conflict { key, name, files } => {
-                let (file, _) = model::conflict_file(files.first().map(String::as_str).unwrap_or(""));
+                let (file, _) =
+                    model::conflict_file(files.first().map(String::as_str).unwrap_or(""));
                 let body = if files.len() == 1 {
-                    format!("{file} was edited on this computer and somewhere else. Both copies are kept until you choose one.")
+                    format!(
+                        "{file} was edited on this computer and somewhere else. Both copies are kept until you choose one."
+                    )
                 } else {
                     format!(
                         "{} files were edited on this computer and somewhere else. Both copies of each are kept until you choose.",
                         files.len()
                     )
                 };
-                inline_alert(Tone::Warning, format!("{name} changed in two places")).description(body).action(
-                    button(if files.len() == 1 { "Choose a copy" } else { "Choose copies" })
+                inline_alert(Tone::Warning, format!("{name} changed in two places"))
+                    .description(body)
+                    .action(
+                        button(if files.len() == 1 {
+                            "Choose a copy"
+                        } else {
+                            "Choose copies"
+                        })
                         .size(sm)
                         .on_press(Message::OpenFolder(key.clone())),
-                )
+                    )
             }
             Need::Error { key, name, raw } => {
                 let e = model::folder_error(raw);
                 inline_alert(Tone::Danger, format!("Couldn’t sync {name}: {}", e.reason))
                     .icon("circle-alert")
                     .description(e.hint)
-                    .action(button("Try again").size(sm).on_press(Message::Retry(key.clone(), name.clone())))
-                    .action(button("See details").size(sm).ghost().on_press(Message::OpenFolder(key.clone())))
+                    .action(
+                        button("Try again")
+                            .size(sm)
+                            .on_press(Message::Retry(key.clone(), name.clone())),
+                    )
+                    .action(
+                        button("See details")
+                            .size(sm)
+                            .ghost()
+                            .on_press(Message::OpenFolder(key.clone())),
+                    )
             }
-            Need::Settings { conflict, machine, mine, when } => {
+            Need::Settings {
+                conflict,
+                machine,
+                mine,
+                when,
+            } => {
                 let who = model::settings_who(machine, *mine);
-                let at = if when.is_empty() { String::new() } else { format!(" {}", model::fmt_time(&when.clone().into(), now)) };
+                let at = if when.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", model::fmt_time(&when.clone().into(), now))
+                };
                 let (title, body) = if *conflict == "remote-exists" {
                     (
                         "Your account already has settings",
-                        format!("Saved by {who}{at}. Choose which settings this computer keeps; nothing syncs until you do."),
+                        format!(
+                            "Saved by {who}{at}. Choose which settings this computer keeps; nothing syncs until you do."
+                        ),
                     )
                 } else {
-                    let who = if who == "this computer" { "This computer".to_string() } else { who };
+                    let who = if who == "this computer" {
+                        "This computer".to_string()
+                    } else {
+                        who
+                    };
                     (
                         "Two computers changed your settings",
-                        format!("{who} saved newer settings{at}. Choose which ones to keep; nothing syncs until you do."),
+                        format!(
+                            "{who} saved newer settings{at}. Choose which ones to keep; nothing syncs until you do."
+                        ),
                     )
                 };
-                inline_alert(Tone::Warning, title)
-                    .description(body)
-                    .action(button("Choose settings").size(sm).on_press(Message::Go(Pane::Machine)))
+                inline_alert(Tone::Warning, title).description(body).action(
+                    button("Choose settings")
+                        .size(sm)
+                        .on_press(Message::Go(Pane::Machine)),
+                )
             }
             Need::SettingsError { raw } => {
                 let (reason, hint) = model::settings_error(raw);
@@ -211,18 +257,15 @@ fn needs_you<'a>(needs: &[Need], offline: bool, now: jiff::Timestamp) -> Element
                     .icon("circle-alert")
                     .description(hint)
                     .action(button("Try again").size(sm).on_press(Message::SyncNow))
-                    .action(button("See details").size(sm).ghost().on_press(Message::Go(Pane::Machine)))
+                    .action(
+                        button("See details")
+                            .size(sm)
+                            .ghost()
+                            .on_press(Message::Go(Pane::Machine)),
+                    )
             }
-            Need::Browser { .. } => inline_alert(Tone::Danger, "ewe Browser couldn’t sync")
-                .icon("circle-alert")
-                .description("Try again to send this computer’s bookmarks, history and tabs to your account.")
-                .action(button("Try again").size(sm).on_press(Message::SyncNow)),
         };
-        col = col.push(if tip.is_empty() {
-            Element::from(alert)
-        } else {
-            tooltip(alert, tip).into()
-        });
+        col = col.push(alert);
     }
     col.into()
 }
@@ -275,13 +318,6 @@ fn welcome_card<'a>(app: &'a SyncApp, now: jiff::Timestamp) -> Element<'a, Messa
                     "check",
                     &what,
                     &format!("{}{size}", names.join(", ")),
-                ));
-            }
-            if p.browser {
-                items.push(promise_line(
-                    "check",
-                    "ewe Browser",
-                    "bookmarks, history and open tabs",
                 ));
             }
             if p.safe {
@@ -466,7 +502,7 @@ fn account<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     style::well([r.into()])
 }
 
-/// "On this computer": settings & apps, the browser, passwords, folders.
+/// "On this computer": settings & apps, passwords, folders.
 fn on_this_computer<'a>(
     app: &'a SyncApp,
     needs: &[Need],
@@ -485,16 +521,6 @@ fn on_this_computer<'a>(
             switch(enabled).on_toggle_maybe(
                 (!app.sync.is_null())
                     .then_some(|v| Message::SetConf("sync.enabled", v, "Settings & apps")),
-            ),
-        );
-    let b = app.browser.as_ref();
-    let browser = style::row("ewe Browser", width)
-        .description(model::browser_text(b, now))
-        .tile("globe")
-        .trailing(
-            switch(b.is_none_or(|b| b.on)).on_toggle_maybe(
-                b.is_some_and(|b| b.installed)
-                    .then_some(|v| Message::SetConf("sync.browser", v, "ewe Browser")),
             ),
         );
     let safe_text = model::safe_text(app.safe.as_ref(), now);
@@ -528,7 +554,6 @@ fn on_this_computer<'a>(
     }
     style::well([
         settings.into(),
-        browser.into(),
         passwords.into(),
         folders.trailing(style::chevron()).into(),
     ])

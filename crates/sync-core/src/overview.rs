@@ -1,14 +1,16 @@
 //! Everything the account carries, in one place (0.15, "log in, get
-//! everything back"): the browser's and Safe's sync state for the
-//! Overview, the one Sync now that moves everything, the restore preview
-//! ("what comes back") and the one-click restore of a new machine, and the
-//! account steps the shell's sign-in has always done (so signing in here
-//! is the same as signing in from the Welcome screen).
+//! everything back"): Safe's sync state for the Overview, the one Sync now
+//! that moves everything, the restore preview ("what comes back") and the
+//! one-click restore of a new machine, and the account steps the shell's
+//! sign-in has always done (so signing in here is the same as signing in
+//! from the Welcome screen).
 //!
-//! ewe-sync never syncs the browser or Safe itself: the browser follows the
-//! account on its own (`sync.browser`, the nudge file) and Safe syncs its
-//! own place (`ewe-safe sync`). This is the one place that shows them and
-//! the one button that asks them to go — rule 6.
+//! ewe-sync never syncs Safe itself: Safe syncs its own place (`ewe-safe
+//! sync`). This is the one place that shows it and the one button that
+//! asks it to go — rule 6. (ewe Browser, the Electron browser, synced
+//! itself the same way until it was retired in 0.19.2; ewe Web, the browser
+//! since ewe 0.54, has no account sync yet, so the Overview shows no
+//! browser row.)
 
 use std::process::Stdio;
 use std::sync::Arc;
@@ -19,8 +21,7 @@ use serde_json::{json, Value};
 use crate::folders::{self, Pair, Runner};
 use crate::remote;
 use crate::tools::{
-    conf_get, config_home, run_script, run_tool, shell_poke, spawn_reaped, state_dir, which,
-    write_atomic,
+    run_script, run_tool, shell_poke, spawn_reaped, state_dir, which, write_atomic,
 };
 
 /// `ewe-sync --pane folders` / `--add-folder <path>` from the command line
@@ -82,38 +83,15 @@ fn now_ms() -> u128 {
         .unwrap_or(0)
 }
 
-/// Ask every app that syncs by itself to go now (the browser watches this
-/// file). The contract: epoch milliseconds, written atomically.
+/// Ask every app that syncs by itself to go now. The contract: epoch
+/// milliseconds, written atomically. ewe Browser watched it; no app reads
+/// it since that browser was retired (0.19.2), and it stays as the public
+/// signal for the next app that syncs by itself.
 pub fn nudge() {
     let _ = write_atomic(
         &state_dir().join("sync-now"),
         now_ms().to_string().as_bytes(),
     );
-}
-
-// ── the browser ─────────────────────────────────────────────────────────────
-
-/// The ewe browser's own record of its sync (it writes it after every
-/// cycle) plus this computer's switch (`sync.browser`, absent = on).
-pub async fn browser_status() -> Result<Value, String> {
-    let installed = which("ewe-browser");
-    let on = conf_get("sync.browser")
-        .await
-        .ok()
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    let file = config_home().join("ewe-browser/sync/status.json");
-    let status = std::fs::read_to_string(file)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .unwrap_or(Value::Null);
-    Ok(json!({
-        "installed": installed,
-        "on": on,
-        "state": status.get("state").cloned().unwrap_or(Value::Null),
-        "last_sync": status.get("lastSync").cloned().unwrap_or(Value::Null),
-        "error": status.get("error").cloned().unwrap_or(Value::Null),
-    }))
 }
 
 // ── Safe ────────────────────────────────────────────────────────────────────
@@ -163,8 +141,7 @@ pub fn open_safe() -> Result<(), String> {
 // ── one Sync now for everything ─────────────────────────────────────────────
 
 /// Settings & apps (`ewe-conf sync`: pull, merge key by key, push — the
-/// same verb the shell runs), then every folder, the browser (nudge) and
-/// Safe. The settings result comes back; the rest reports through its own
+/// same verb the shell runs), then every folder, the nudge file and Safe. The settings result comes back; the rest reports through its own
 /// status.
 pub async fn sync_everything(svc: &crate::Service) -> Result<Value, String> {
     svc.runner.own()?;
@@ -193,7 +170,7 @@ pub async fn sync_everything(svc: &crate::Service) -> Result<Value, String> {
 /// Read the account's copy of the one file WITHOUT touching this machine's
 /// (`ewe-conf pull --out`): which machine saved it, the folders it syncs
 /// (with their size in the account), how many apps Komble will offer, and
-/// whether the browser and Safe have data in the account.
+/// whether Safe has data in the account.
 pub async fn restore_preview(runner: &Arc<Runner>) -> Result<Value, String> {
     let st = run_tool("ewe-conf", &["sync-status"], None, &[])
         .await?
@@ -244,20 +221,13 @@ pub async fn restore_preview(runner: &Arc<Runner>) -> Result<Value, String> {
             "size": size,
         }));
     }
-    let (browser, safe) = match &creds {
-        Some(c) => (
-            remote::size_of(c, "ewe/browser")
-                .await
-                .ok()
-                .flatten()
-                .is_some(),
-            remote::size_of(c, "ewe/safe")
-                .await
-                .ok()
-                .flatten()
-                .is_some(),
-        ),
-        None => (false, false),
+    let safe = match &creds {
+        Some(c) => remote::size_of(c, "ewe/safe")
+            .await
+            .ok()
+            .flatten()
+            .is_some(),
+        None => false,
     };
     Ok(json!({
         "exists": true,
@@ -266,7 +236,6 @@ pub async fn restore_preview(runner: &Arc<Runner>) -> Result<Value, String> {
         "modified": st["remote_modified"],
         "folders": out_folders,
         "apps": apps,
-        "browser": browser,
         "safe": safe,
         "scheme": doc["desktop"]["theme"]["scheme"],
     }))
@@ -274,7 +243,7 @@ pub async fn restore_preview(runner: &Arc<Runner>) -> Result<Value, String> {
 
 /// Bring everything back on a new machine: the one file (pull + apply —
 /// the desktop re-themes, apps wait in Komble), auto-sync on, the folders
-/// it lists start now, the browser and Safe are nudged.
+/// it lists start now, the nudge file is written and Safe is asked to go.
 pub async fn restore_everything(svc: &crate::Service) -> Result<Value, String> {
     svc.runner.own()?;
     let bar = &svc.bar;

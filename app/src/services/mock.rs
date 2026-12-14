@@ -10,7 +10,7 @@
 //!   `scene=first` the first computer (no backup, no folders)
 //! - `app=1` the Nextcloud app syncs ~/Nextcloud; `error=1` Documents failed
 //!   (the account is full); `conflicts=N` Projects has N conflicts
-//! - `offline=1`; `browser=error`; `machines=0`; `syncerror=<text>`
+//! - `offline=1`; `machines=0`; `syncerror=<text>`
 //! - `slow=<command>` that command never answers (the loading states)
 //! - Mail and Google (phase 2c): `mail=out|many`, `mail_fail=smtp`,
 //!   `google=out` (no client file, not connected), `gmail=read` as
@@ -300,14 +300,6 @@ impl Mock {
                 json!({ "ok": true, "path": format!("data:image/svg+xml;utf8,{AVATAR_SVG}") })
             }
             Cmd::SyncStatus => self.sync.clone(),
-            Cmd::BrowserStatus => {
-                let ms = jiff::Timestamp::now().as_millisecond();
-                if p.is("browser", "error") {
-                    json!({ "installed": true, "on": true, "state": "error", "last_sync": ms - 7_200_000, "error": "The account didn’t accept the upload (HTTP 403)." })
-                } else {
-                    json!({ "installed": true, "on": true, "state": "idle", "last_sync": ms - 240_000, "error": null })
-                }
-            }
             Cmd::SafeStatus => {
                 json!({ "installed": true, "answered": true, "set_up": true, "place": "nextcloud", "state": "in-sync", "last": iso(30) })
             }
@@ -375,7 +367,7 @@ impl Mock {
                     { "name": "Documents", "local": "~/Documents", "remote": "Documents", "mode": "two-way", "size": 314572800u64 },
                     { "name": "Projects", "local": "~/Projects", "remote": "Projects", "mode": "two-way", "size": 1825361100u64 }
                 ],
-                "apps": 24, "browser": true, "safe": true, "scheme": "ewe-dark"
+                "apps": 24, "safe": true, "scheme": "ewe-dark"
             }),
             Cmd::RestoreEverything => {
                 json!({ "ok": true, "apps": 24, "folders": 2, "machine": "desk-pc" })

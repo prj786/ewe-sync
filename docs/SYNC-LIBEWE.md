@@ -35,9 +35,9 @@ back end stays; the page (`src/*.svelte`, `app.css`, `components.css`, `tokens.c
 | `--hidden` | no window; the bar feed and the folder runner run for the session; ignored when `--pane`/`--add-folder` is given | the unit |
 | window | built on demand, 960 × 640, undecorated, no minimum size, title "ewe Sync"; **closing it destroys it and the process stays** (Tauri: the WebKit process is terminated with it and the heap trimmed 3 s later) | — |
 | single instance | a second launch hands its argv to the running one and exits; the running one shows the window (always, even for a second `--hidden`), on the asked pane | everyone who runs `ewe-sync …` |
-| `--pane <id>` / `--pane=<id>` | ids `overview folders machine machines account mail google` (public: never renamed with the labels; the page also took `computers`, `settings`) | ewe Files (`misc.rs`), ewe Settings, ewe browser (`ewe-sync.ts`), the shell |
-| `--add-folder <path>` | absolute, no `..`; opens Folders with the add sheet filled | ewe Files' and ewe browser's "Keep in your account…" |
-| `--status` | prints `sync-folders.json` (or a signed-in/out stand-in) as one JSON line, exit 0 | support, ewe browser |
+| `--pane <id>` / `--pane=<id>` | ids `overview folders machine machines account mail google` (public: never renamed with the labels; the page also took `computers`, `settings`) | ewe Files (`misc.rs`), ewe Settings, ewe Web (`account.manage`: `--pane overview`), the shell |
+| `--add-folder <path>` | absolute, no `..`; opens Folders with the add sheet filled | ewe Files' "Keep in your account…" |
+| `--status` | prints `sync-folders.json` (or a signed-in/out stand-in) as one JSON line, exit 0 | support |
 | `--check` | `{ok, tools, cloud, sync, machines, this_machine}`, exit 0 when every tool is found, else 1 (as 0.18 does) | `tests/smoke.sh`, support |
 | `--version` | **new**: libewe prints `{"ok":true,"name","product","version","toolkit"}` (0.18 had none and started the app) | rule 5 |
 | panic | one line in the journal, identifier = the binary (libewe's `desktop::init` does what `crash.rs` did) | `journalctl -t ewe-sync -p crit` |
@@ -50,23 +50,22 @@ back end stays; the page (`src/*.svelte`, `app.css`, `components.css`, `tokens.c
 | the bar's glyph | `qs ipc call sync state <signed-out\|offline\|syncing\|conflict\|idle> "ewe Sync — <name>"` (or `… — not signed in`) on every change and once per 2-minute poll — `IpcHub.qml`, public API (`sync_core::bar`) |
 | shell pokes | `qs ipc call cloud refresh\|syncSoon\|applyRestore` (an allowlist) after sign-in/out, conf writes, restores |
 | conflicts | `notify-send -a "ewe Sync" -i folder-sync -A open="Choose which to keep" "<folder>: N files changed in two places" "Both copies are kept. Open ewe Sync to choose which one stays."`; "open" shows the window on Folders (`show` event) |
-| Sync now, everyone | `~/.local/state/ewe/sync-now` (epoch ms, atomic) — ewe browser watches it; `ewe-safe sync` for Safe |
+| Sync now, everyone | `~/.local/state/ewe/sync-now` (epoch ms, atomic) — the signal for apps that sync by themselves; nothing reads it since ewe Browser was retired (0.19.2), ewe Web has no sync yet; `ewe-safe sync` for Safe |
 
 **Files on disk** (`~/.local/state/ewe/` is this computer's and never syncs)
 
 | file | r/w | contract |
 | --- | --- | --- |
-| `~/.local/state/ewe/sync-folders.json` | w | **public**: `{version: 1, updated_at, signed_in, account, auto, state, folders[{key,name,local,remote,mode,engine,state,last_sync,conflicts,error}], account_folder}` — ewe Files (`places.rs`), ewe browser (`snapshot.ts`), `ewe-files`, `ewe-portal` |
+| `~/.local/state/ewe/sync-folders.json` | w | **public**: `{version: 1, updated_at, signed_in, account, auto, state, folders[{key,name,local,remote,mode,engine,state,last_sync,conflicts,error}], account_folder}` — ewe Files (`places.rs`), `ewe-files`, `ewe-portal` |
 | `~/.local/state/ewe/ewe-sync.json` | rw | per-machine pair state (local override, pause, last run, conflicts, ETag), owned bookmarks, takeover record |
 | `~/.local/state/ewe/ewe-sync.lock` | rw | **new**: the folder runner's exclusive lock (one runner per user; see "What is new") |
 | `~/.local/state/ewe/ewe-sync-home/` | w | nextcloudcmd's private HOME: `.netrc` (0600, the app password never on argv), `exclude-*.lst` |
 | `~/.local/state/ewe/nextcloud-app/` | w | the Nextcloud app's autostart entry after a takeover (kept, not deleted) |
 | `~/.local/state/ewe/restore-preview-<pid>.conf` | rw | the account's ewe.conf for the restore preview, removed after reading |
-| `~/.config/ewe/ewe.conf` | via `ewe-conf` only | keys `sync.enabled`, `sync.browser`, `sync.folders` (`[[sync.folders]]`), after sign-in `sync.provider/server/user/folder` — rule 1 |
+| `~/.config/ewe/ewe.conf` | via `ewe-conf` only | keys `sync.enabled`, `sync.folders` (`[[sync.folders]]`), after sign-in `sync.provider/server/user/folder` — rule 1 (`sync.browser`, ewe Browser's switch, is neither read nor set since 0.19.2; a value already there stays) |
 | `~/.config/ewe/cloud.json` | r | the account's non-secret facts (ewe-cloud writes it) |
 | `~/.config/ewe/oauth-client.json` | r | the person's own Google client (exists / parses) |
 | `~/.config/gtk-3.0/bookmarks` | rw | a bookmark per connected folder that is not a user folder; only ewe-sync's own are ever removed |
-| `~/.config/ewe-browser/sync/status.json` | r | ewe browser's sync state |
 | `~/.config/Nextcloud/nextcloud.cfg`, autostart entries | r (moved on takeover) | the Nextcloud app's folders |
 | app state | rw | **changes**: WebKit's localStorage (`ewe-sync.restoreDismissed`, `ewe-sync.startDismissed`) becomes `$XDG_STATE_HOME/<app id>/overview.json`, (`ewe-sync.lastServer`, `ewe-sync.lastUser`) `account.json` — an address and a name, never a password; the window's size `window.json` (libewe) |
 
@@ -85,7 +84,8 @@ back end stays; the page (`src/*.svelte`, `app.css`, `components.css`, `tokens.c
   (keyring-reset, status, login, logout), `ewe-mail` (status, login, logout, accounts,
   autoconfig, set, unseen), `ewe-plugin restore --bundled`, `ewe-files setup|unmount|forget`;
   the engines `nextcloudcmd` and `rclone`; `nextcloud --quit`; `~/.config/hypr/scripts/power.sh
-  logout`; `ewe-safe status|sync`, `ewe-safe-app`, `ewe-browser open <path>` / `xdg-open`.
+  logout`; `ewe-safe status|sync`, `ewe-safe-app`, `xdg-open <path>` (a connected folder;
+  `ewe-browser open` before 0.19.2).
 - Environment: `EWE_REPO`, `EWE_FILES_MOUNT`, `EWE_SYNC_POLL_SECS`, `EWE_SYNC_START_DELAY_SECS`.
 
 ## Layout
@@ -117,7 +117,7 @@ app.rs               SyncApp (the App): Pane, Message, Ask (what an answer answe
                      subscription, activate, window_opened/closed, start_hidden, the --shot=
                      scenes (`scene()`), SyncApp::demo (tests, previews); `go` (every change
                      of pane) and `leave` (what a pane left lets go of, phase 3); `passive()`
-model.rs             the back end's answers as types (Cloud, Folders, Browser, Safe, Machine…)
+model.rs             the back end's answers as types (Cloud, Folders, Safe, Machine…)
                      and stores.js in Rust: attention (Need), nav_counts, status_line,
                      folder_error, settings_error, fmt_bytes, fmt_time, Overview's row words
 style.rs             the page's own rules libewe draws otherwise (group header in its own
@@ -156,7 +156,7 @@ view/machine.rs      Settings & apps, every state, the restore dialog; the parts
                      alert with a body and wrapping actions, the ghost danger button)
 view/account.rs      Account, every state, the sign-out dialog
 tests/ui.rs          the window under ewe::test
-tests/narrow.rs      the < 480px tier, the browser alert's tooltip (phase 2d)
+tests/narrow.rs      the < 480px tier (phase 2d)
 tests/account.rs     Settings & apps and Account under ewe::test
 tests/folders.rs     Folders (2a); tests/mail.rs Mail and Google (2c)
 tests/panes.rs       across panes (phase 3): what a pane left lets go of, Esc's order, the
@@ -434,7 +434,8 @@ written; this is the one that holds.
   mono fields keep the body size (0.18's `.ewe-mono` 13px); a mono field's placeholder is mono;
   the sheet's back and close buttons are 28px (0.18 24px); a field's disabled look is libewe's.
 - The ⋯ button is not drawn pressed while its menu is open.
-- The browser alert's tooltip shows over the whole alert (0.18: over its sentence).
+- The browser alert's tooltip showed over the whole alert (0.18: over its sentence); the alert
+  went with ewe Browser in 0.19.2.
 - The Details log is Geist Mono xs and not selectable.
 
 **The app's, on purpose:**
@@ -727,6 +728,17 @@ browser's `ewe-sync.ts`, ewe Settings (`--pane`); the files under `~/.local/stat
 
 ## Status
 
+- 2026-12-14: **0.19.2-beta**, branch `chore/retire-ewe-browser`: ewe Browser (the Electron
+  `ewe-browser`) is retired and ewe Web (Firefox-based, ewe's browser since ewe 0.54) has no
+  account sync yet, so the Overview loses the ewe Browser row and its switch, its "couldn't
+  sync" alert (and the alert's tooltip), the signed-out promise's line, and Welcome back's line;
+  the back end loses `browser_status` (it read `~/.config/ewe-browser/sync/status.json`,
+  `sync.browser` and whether `ewe-browser` is on PATH) and the restore preview's look at
+  `ewe/browser/` in the account; `sync.browser` leaves the keys the window may set, and a
+  connected folder opens with `xdg-open` (ewe Browser was the file manager when installed).
+  ewe Sync never synced the browser itself, so no job stopped; Sync now still writes
+  `sync-now`. Nothing in the account or the home folder is touched: ewe Browser's
+  `ewe/browser/` (bookmarks, history, settings, open tabs) stays where it is.
 - 2026-12-06: **phase 4, the switch** (the owner: "yes release sync"), branch
   `feat/libewe-switch`, **0.19.0-beta**: libewe `feat/sync-port` merged to libewe main
   (prj786/libewe#2, `b5d53c6`, with a rustdoc link fix) and pinned (both lines of

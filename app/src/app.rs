@@ -25,9 +25,7 @@ use sync_core::folders::Pair;
 use sync_core::{Event, Service};
 
 use crate::folders::Shot as FolderShot;
-use crate::model::{
-    self, Browser, Busy, Cloud, Folders, Machine, Preview, Safe, Suggestion, ThisMachine,
-};
+use crate::model::{self, Busy, Cloud, Folders, Machine, Preview, Safe, Suggestion, ThisMachine};
 use crate::services::backend::{Answer, Backend, Cmd};
 use crate::services::launch::Launch;
 use crate::services::mock::{Mock, Params};
@@ -112,11 +110,7 @@ pub fn scene(name: &str) -> Option<(Pane, &'static str, Option<ShotStep>)> {
     Some(match name {
         "overview" => (Pane::Overview, "", None),
         "overview-out" => (Pane::Overview, "state=out", None),
-        "overview-needs" => (
-            Pane::Overview,
-            "error=1&conflicts=3&conflict=newer&browser=error",
-            None,
-        ),
+        "overview-needs" => (Pane::Overview, "error=1&conflicts=3&conflict=newer", None),
         "overview-offline" => (Pane::Overview, "offline=1", None),
         "overview-new" => (Pane::Overview, "scene=new", None),
         "overview-first" => (Pane::Overview, "scene=first", None),
@@ -350,7 +344,6 @@ pub enum Say {
 pub enum Ask {
     Cloud,
     Sync,
-    Browser,
     Safe,
     Folders,
     Machines,
@@ -431,7 +424,6 @@ pub struct SyncApp {
     pub cloud: Option<Cloud>,
     /// `ewe-conf sync-status`; Null = not read (or signed out)
     pub sync: Value,
-    pub browser: Option<Browser>,
     pub safe: Option<Safe>,
     pub folders: Option<Folders>,
     pub avatar: Option<image::Handle>,
@@ -477,7 +469,6 @@ impl SyncApp {
             nav: nav(&[]),
             cloud: None,
             sync: Value::Null,
-            browser: None,
             safe: None,
             folders: None,
             avatar: None,
@@ -521,7 +512,6 @@ impl SyncApp {
         app.cloud = get(Cmd::CloudStatus).map(|v| model::read(&v));
         if app.signed_in() {
             app.sync = get(Cmd::SyncStatus).unwrap_or(Value::Null);
-            app.browser = get(Cmd::BrowserStatus).map(|v| model::read(&v));
             app.safe = get(Cmd::SafeStatus).map(|v| model::read(&v));
             app.me = get(Cmd::ThisMachine)
                 .map(|v| model::read(&v))
@@ -561,12 +551,7 @@ impl SyncApp {
 
     /// Everything the problems list is made of.
     pub fn needs(&self) -> Vec<model::Need> {
-        model::attention(
-            self.cloud.as_ref(),
-            &self.sync,
-            self.folders.as_ref(),
-            self.browser.as_ref(),
-        )
+        model::attention(self.cloud.as_ref(), &self.sync, self.folders.as_ref())
     }
 
     /// Another ewe Sync keeps the folders (`Backend::passive`): this window
@@ -585,8 +570,8 @@ impl SyncApp {
         self.nav = nav(&counts);
     }
 
-    /// App.svelte's `refresh`: the account, then (signed in) the one file, the
-    /// browser and Safe.
+    /// App.svelte's `refresh`: the account, then (signed in) the one file and
+    /// Safe.
     pub(crate) fn refresh(&self) -> Task<Message> {
         let google = if self.pane == Pane::Google {
             self.google_read()
@@ -642,7 +627,6 @@ impl SyncApp {
                 let mut tasks = Vec::new();
                 if signed_in {
                     tasks.push(self.ask(Cmd::SyncStatus, Ask::Sync));
-                    tasks.push(self.ask(Cmd::BrowserStatus, Ask::Browser));
                     tasks.push(self.ask(Cmd::SafeStatus, Ask::Safe));
                     if self.avatar.is_none() && !self.avatar_asked {
                         self.avatar_asked = true;
@@ -663,11 +647,6 @@ impl SyncApp {
                 self.sync = answer.unwrap_or_else(|e| json!({ "ok": false, "error": e }));
                 self.renav();
                 self.overview_asks()
-            }
-            Ask::Browser => {
-                self.browser = answer.ok().map(|v| model::read(&v));
-                self.renav();
-                Task::none()
             }
             Ask::Safe => {
                 self.safe = answer.ok().map(|v| model::read(&v));

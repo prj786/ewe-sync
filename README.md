@@ -1,8 +1,8 @@
 # ewe Sync — the account and sync app
 
 **Your ewe account, in one place** — sign in once and everything follows:
-your settings and apps (`ewe.conf`), your browser, your passwords and your
-folders, on every computer you sign in to. The bar shows the state; the
+your settings and apps (`ewe.conf`), your passwords and your folders, on
+every computer you sign in to. The bar shows the state; the
 window opens on the Overview.
 
 **ewe Sync** (package, binary and app id `ewe-sync`) is the account app of [ewe OS](https://github.com/prj786/ewe-os)
@@ -14,7 +14,7 @@ between your computers**. Nothing else in ewe has a sync button.
 
 | pane | what |
 |---|---|
-| Overview | everything the account keeps, on one page. **Needs you** first: every open problem (a folder changed in two places or couldn't sync, two computers' settings, ewe Browser failing) as one alert with the action that resolves it — the same list puts a count on the nav and the state under your name in the rail. Then the account (free space) and one row each for settings & apps, ewe Browser, passwords (ewe Safe), folders — with its state and, where it is this computer's choice, a switch. Signed out it says what signing in brings; on a **new computer** whose account holds a backup it offers **Bring everything back** (what comes back, with sizes, before you say yes); on the **first** computer it offers the folders worth keeping (with sizes against the account's free space). One **Sync now** for everything |
+| Overview | everything the account keeps, on one page. **Needs you** first: every open problem (a folder changed in two places or couldn't sync, two computers' settings) as one alert with the action that resolves it — the same list puts a count on the nav and the state under your name in the rail. Then the account (free space) and one row each for settings & apps, passwords (ewe Safe), folders — with its state and, where it is this computer's choice, a switch. Signed out it says what signing in brings; on a **new computer** whose account holds a backup it offers **Bring everything back** (what comes back, with sizes, before you say yes); on the **first** computer it offers the folders worth keeping (with sizes against the account's free space). One **Sync now** for everything |
 | Account | sign in to *your* Nextcloud (any provider, or your own server) through the server's own login page; who you are, storage; sign out; links to providers where you can create an account |
 | Mail | any IMAP mailbox — the inbox your Nextcloud provider gives you, one you host, or a work account: add, change, remove, check unread. The password goes to the keyring; only host/user/port reach `ewe.conf`. (Whether new mail *notifies* is a per-computer setting, in ewe Settings → User) |
 | Google | the optional extra: where your own `oauth-client.json` goes and whether it parses, connect / disconnect, Gmail and Drive state. ewe ships no Google client — never settings sync |
@@ -23,10 +23,13 @@ between your computers**. Nothing else in ewe has a sync button.
 | Folders | every folder connected to the account: the ones ewe Sync keeps in step (a state badge and one ⋯ menu: open, sync now, pause on this computer, change, stop syncing; add and change in a sheet), suggested user folders one click away, folders the Nextcloud desktop app still syncs (with **Let ewe Sync take over**), and the whole account as `~/Nextcloud`; conflicts and errors sit under their folder in plain words, the engine's own output behind Details |
 
 The bar shows the state (syncing · needs you · offline — silent while all is
-well); a click opens the window. Rule 6 holds: ewe Browser and ewe Safe sync by
-themselves, ewe Sync is the one place that shows them and its Sync now asks
-them to go (the browser watches `~/.local/state/ewe/sync-now`; Safe gets
-`ewe-safe sync`).
+well); a click opens the window. Rule 6 holds: ewe Safe syncs by itself, ewe
+Sync is the one place that shows it and its Sync now asks it to go
+(`ewe-safe sync`; Sync now also writes `~/.local/state/ewe/sync-now`, the
+signal for apps that sync by themselves). ewe Web, ewe's browser, has no
+account sync yet, so there is no browser row. ewe Browser, the browser before
+it, synced itself into `ewe/browser/` in your account; ewe Sync leaves that
+folder as it is.
 
 ## Folder sync
 
@@ -70,8 +73,8 @@ last run, conflicts and the account folder's ETag).
   the copy. Only paths inside the pair's folder are ever touched.
 - **What other apps see:** every change of state is written to
   `~/.local/state/ewe/sync-folders.json` (the folders, their state, the
-  whole-account folder) — ewe browser's file manager shows synced folders
-  and their state from it, `ewe-files` reads it — and each connected folder
+  whole-account folder) — ewe Files shows synced folders and their state
+  from it, `ewe-files` and `ewe-portal` read it — and each connected folder
   that is not a standard user folder gets a GTK bookmark, so Nemo and every
   Open/Save dialog list it (only bookmarks ewe-sync added are removed).
 
@@ -139,7 +142,7 @@ every 2 minutes, folders by event, Sync now while it runs), so a hidden
 ewe-sync costs about 9 MB;
 `ewe-sync --pane <overview|folders|machine|machines|account|mail|google>`
 opens the window on a pane; `ewe-sync --add-folder <path>` opens Folders with
-that folder ready to add (ewe browser's "Keep in your account…"); both reach
+that folder ready to add (ewe Files' "Keep in your account…"); both reach
 a running ewe-sync. `ewe-sync --status` prints `sync-folders.json` as one
 JSON line; `ewe-sync --check` prints the tools it found, the account status,
 the sync status and your machines — for support and the smoke test.

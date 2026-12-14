@@ -200,10 +200,11 @@ pub async fn conf_get(key: &str) -> Result<Value, String> {
     Ok(o.json)
 }
 
-/// Keys the frontend may set: the sync switch, the browser switch and the
-/// folder definitions.
+/// Keys the frontend may set: the sync switch and the folder definitions.
+/// (`sync.browser` was ewe Browser's switch; nothing sets it since that
+/// browser was retired in 0.19.2, and a value already in ewe.conf stays.)
 pub fn conf_key_allowed(key: &str) -> bool {
-    matches!(key, "sync.enabled" | "sync.browser" | "sync.folders")
+    matches!(key, "sync.enabled" | "sync.folders")
 }
 
 /// The DE's version as the deployed payload records it (the shell shows the

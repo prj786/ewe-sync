@@ -108,17 +108,6 @@ pub struct AppFolder {
     pub name: String,
 }
 
-/// ewe Browser's sync as ewe Sync reads it (`browser_status`).
-#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct Browser {
-    pub installed: bool,
-    pub on: bool,
-    pub state: Option<String>,
-    pub last_sync: Value,
-    pub error: Option<String>,
-}
-
 /// ewe Safe's place and sync state (`safe_status`).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -161,7 +150,6 @@ pub struct Preview {
     pub modified: Value,
     pub folders: Vec<PreviewFolder>,
     pub apps: u64,
-    pub browser: bool,
     pub safe: bool,
 }
 
@@ -244,9 +232,6 @@ pub enum Need {
     SettingsError {
         raw: String,
     },
-    Browser {
-        raw: String,
-    },
 }
 
 impl Need {
@@ -255,7 +240,6 @@ impl Need {
         match self {
             Need::Conflict { .. } | Need::Error { .. } => "folders",
             Need::Settings { .. } | Need::SettingsError { .. } => "machine",
-            Need::Browser { .. } => "overview",
         }
     }
     pub fn is_decision(&self) -> bool {
@@ -263,12 +247,7 @@ impl Need {
     }
 }
 
-pub fn attention(
-    cloud: Option<&Cloud>,
-    sync: &Value,
-    folders: Option<&Folders>,
-    browser: Option<&Browser>,
-) -> Vec<Need> {
+pub fn attention(cloud: Option<&Cloud>, sync: &Value, folders: Option<&Folders>) -> Vec<Need> {
     let mut out = Vec::new();
     let Some(c) = cloud.filter(|c| c.signed_in) else {
         return out;
@@ -305,15 +284,6 @@ pub fn attention(
     {
         out.push(Need::SettingsError { raw: e.to_string() });
     }
-    if let Some(b) = browser
-        && b.installed
-        && b.on
-        && b.state.as_deref() == Some("error")
-    {
-        out.push(Need::Browser {
-            raw: b.error.clone().unwrap_or_default(),
-        });
-    }
     out
 }
 
@@ -330,9 +300,6 @@ pub fn nav_counts(needs: &[Need]) -> Vec<(&'static str, usize, Tone)> {
     let mut out: Vec<(&'static str, usize, Tone)> = Vec::new();
     for it in needs {
         let route = it.route();
-        if route == "overview" {
-            continue;
-        }
         let failed = matches!(it, Need::Error { .. } | Need::SettingsError { .. });
         match out.iter_mut().find(|(r, _, _)| *r == route) {
             Some(e) => {
@@ -577,15 +544,6 @@ pub fn conflict_file(path: &str) -> (String, String) {
     (file, dir.to_string())
 }
 
-/// The opening of a raw message: one line.
-pub fn first_line(raw: &str) -> String {
-    raw.lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or("")
-        .to_string()
-}
-
 // ── formats ─────────────────────────────────────────────────────────────────
 
 /// Bytes in the units people read (stores.js `fmtBytes`): 1000-based, one
@@ -683,26 +641,6 @@ pub fn settings_text(sync: &Value, now: jiff::Timestamp) -> String {
         return "Not backed up yet".into();
     }
     format!("Up to date · {}", fmt_time(&at, now))
-}
-
-pub fn browser_text(b: Option<&Browser>, now: jiff::Timestamp) -> String {
-    let what = "Bookmarks, history and open tabs";
-    let Some(b) = b else { return what.into() };
-    if !b.installed {
-        return "ewe Browser isn’t installed. Find it in Komble.".into();
-    }
-    if !b.on {
-        return format!("{what} · off on this computer");
-    }
-    match b.state.as_deref() {
-        Some("syncing") => return format!("{what} · syncing…"),
-        Some("error") => return format!("{what} · couldn’t sync"),
-        _ => {}
-    }
-    if truthy(&b.last_sync) {
-        return format!("{what} · up to date · {}", fmt_time(&b.last_sync, now));
-    }
-    format!("{what} · syncs when ewe Browser runs")
 }
 
 pub fn safe_text(s: Option<&Safe>, now: jiff::Timestamp) -> String {
@@ -954,14 +892,8 @@ mod tests {
             ..Default::default()
         };
         let sync = json!({"ok": true, "conflict": "remote-newer", "remote_machine": "work-pc", "remote_is_this_machine": false});
-        let b = Browser {
-            installed: true,
-            on: true,
-            state: Some("error".into()),
-            ..Default::default()
-        };
-        let needs = attention(Some(&c), &sync, Some(&f), Some(&b));
-        assert_eq!(needs.len(), 4);
+        let needs = attention(Some(&c), &sync, Some(&f));
+        assert_eq!(needs.len(), 3);
         assert_eq!(
             nav_counts(&needs),
             vec![("folders", 2, Tone::Danger), ("machine", 1, Tone::Warning)]
@@ -970,7 +902,7 @@ mod tests {
         assert_eq!(
             line,
             StatusLine {
-                word: "4 things need you".into(),
+                word: "3 things need you".into(),
                 tone: Tone::Warning,
                 dot: Dot::Away
             }
@@ -988,7 +920,7 @@ mod tests {
             "1 thing couldn’t sync"
         );
         // signed out: nothing needs you
-        assert!(attention(None, &sync, Some(&f), Some(&b)).is_empty());
+        assert!(attention(None, &sync, Some(&f)).is_empty());
         assert_eq!(
             status_line(None, Busy::Idle, None, &[]).word,
             "Not signed in"
@@ -1010,10 +942,10 @@ mod tests {
             ..signed_in()
         };
         let sync = json!({"ok": false, "error": "Host not found"});
-        assert!(attention(Some(&c), &sync, None, None).is_empty());
+        assert!(attention(Some(&c), &sync, None).is_empty());
         let c = signed_in();
         assert_eq!(
-            attention(Some(&c), &sync, None, None),
+            attention(Some(&c), &sync, None),
             vec![Need::SettingsError {
                 raw: "Host not found".into()
             }]
@@ -1022,7 +954,6 @@ mod tests {
             attention(
                 Some(&c),
                 &json!({"ok": false, "error": "nothing-synced"}),
-                None,
                 None
             )
             .is_empty()
@@ -1054,18 +985,6 @@ mod tests {
         assert_eq!(
             settings_text(&json!({"ok": false, "error": "remote-exists"}), now),
             "Your account has settings from another computer"
-        );
-        assert_eq!(browser_text(None, now), "Bookmarks, history and open tabs");
-        let b = Browser {
-            installed: true,
-            on: true,
-            state: Some("idle".into()),
-            last_sync: json!(now.as_millisecond() - 240_000),
-            error: None,
-        };
-        assert_eq!(
-            browser_text(Some(&b), now),
-            "Bookmarks, history and open tabs · up to date · 4 min ago"
         );
         let s = Safe {
             installed: true,

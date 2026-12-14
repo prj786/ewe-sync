@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "ewe-sync"
-version = "0.19.1-beta"
+version = "0.19.2-beta"
 dependencies = [
  "base64",
  "ewe-sync-core",
@@ -1073,7 +1073,7 @@ dependencies = [
 
 [[package]]
 name = "ewe-sync-core"
-version = "0.19.1-beta"
+version = "0.19.2-beta"
 dependencies = [
  "base64",
  "notify 7.0.0",

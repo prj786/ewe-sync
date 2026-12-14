@@ -10,7 +10,7 @@
 //! keeps its own local path override, pause switch and run state.
 //!
 //! Every state change is published to `~/.local/state/ewe/sync-folders.json`
-//! (the contract other apps read — the ewe browser's file manager, ewe-files)
+//! (the contract other apps read — ewe Files, ewe-files, ewe-portal)
 //! and connected folders get a GTK bookmark, so Nemo and every Open/Save
 //! dialog list them. Everything is the user's own files — no privileges.
 
@@ -1858,8 +1858,8 @@ pub async fn remote_list(r: &Arc<Runner>, path: String) -> Result<Value, String>
     }
 }
 
-/// Open a connected folder (or the whole account) in the file manager —
-/// the ewe browser when it is there. Only folders ewe-sync knows.
+/// Open a connected folder (or the whole account) in the file manager.
+/// Only folders ewe-sync knows.
 pub async fn folder_open(r: &Arc<Runner>, path: String) -> Result<(), String> {
     let want = clean(&expand_local(&path));
     let mut known: Vec<PathBuf> = vec![clean(&account_folder())];
@@ -1871,11 +1871,7 @@ pub async fn folder_open(r: &Arc<Runner>, path: String) -> Result<(), String> {
         return Err("not a connected folder".into());
     }
     let p = want.display().to_string();
-    if which("ewe-browser") {
-        crate::tools::spawn_reaped("ewe-browser", &["open", &p]);
-    } else {
-        crate::tools::spawn_reaped("xdg-open", &[&p]);
-    }
+    crate::tools::spawn_reaped("xdg-open", &[&p]);
     Ok(())
 }
 
