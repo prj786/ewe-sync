@@ -291,7 +291,7 @@ fn the_account_says_who_where_and_how_much_room() {
     let mut ui = test::dark().app(&app, &core);
     for words in [
         "Account",
-        "Your own Nextcloud. It keeps your settings, folders, browser and passwords.",
+        "Your own Nextcloud. It keeps your settings, folders and passwords.",
         "Your account",
         "sam@example.net",
         "Server",
@@ -322,7 +322,7 @@ fn sign_out_asks_then_signs_out() {
         let mut ui = test::dark().app(&app, &core);
         assert!(ui.has_text("Sign out of cloud.example.net?"));
         assert!(ui.has_text(
-            "Folders, settings, ewe Browser and ewe Safe stop syncing on this computer. Nothing is deleted: your files stay here and in your account, and everything picks up again when you sign in."
+            "Folders, settings and ewe Safe stop syncing on this computer. Nothing is deleted: your files stay here and in your account, and everything picks up again when you sign in."
         ));
         ui.click_text("Sign out");
         assert!(matches!(

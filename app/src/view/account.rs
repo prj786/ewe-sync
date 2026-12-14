@@ -24,7 +24,7 @@ pub const USER: &str = "account-user";
 pub const PASSWORD: &str = "account-password";
 
 const TITLE: &str = "Account";
-const DESC: &str = "Your own Nextcloud. It keeps your settings, folders, browser and passwords.";
+const DESC: &str = "Your own Nextcloud. It keeps your settings, folders and passwords.";
 
 fn msg(m: Msg) -> Message {
     Message::Account(m)
@@ -368,7 +368,7 @@ pub fn dialog<'a>(app: &'a SyncApp) -> Option<Dialog<'a, Message>> {
         alert_dialog(title)
             .icon("log-out")
             .description(
-                "Folders, settings, ewe Browser and ewe Safe stop syncing on this computer. Nothing is deleted: your files stay here and in your account, and everything picks up again when you sign in.",
+                "Folders, settings and ewe Safe stop syncing on this computer. Nothing is deleted: your files stay here and in your account, and everything picks up again when you sign in.",
             )
             .secondary_action("Cancel", msg(Msg::CancelSignOut))
             .primary_action("Sign out", msg(Msg::SignOut)),

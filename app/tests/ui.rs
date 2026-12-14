@@ -41,16 +41,15 @@ fn an_alert_leads_to_the_pane_that_resolves_it() {
 #[test]
 fn every_problem_is_one_alert() {
     let pin = test::light();
-    let q = "error=1&conflicts=3&conflict=newer&browser=error";
+    let q = "error=1&conflicts=3&conflict=newer";
     let (app, core) = (SyncApp::demo(q, Pane::Overview), test::core::<SyncApp>());
     let mut ui = pin.app(&app, &core);
     for words in [
-        "Needs you · 4",
+        "Needs you · 3",
         "Couldn’t sync Documents: your account is full",
         "3 files were edited on this computer and somewhere else. Both copies of each are kept until you choose.",
         "Two computers changed your settings",
-        "ewe Browser couldn’t sync",
-        "4 things need you",
+        "3 things need you",
     ] {
         assert!(ui.has_text(words), "missing: {words}");
     }
@@ -92,6 +91,9 @@ fn signed_out_offers_the_sign_in() {
     );
     let mut ui = pin.app(&app, &core);
     assert!(ui.has_text("Sign in once. Everything follows."));
+    assert!(ui.has_text(
+        "Your settings, your apps, your passwords and your folders live in your own Nextcloud. Sign in on any computer and they come back."
+    ));
     assert!(ui.has_text("Not signed in"));
     assert!(!ui.has_text("Sync now"));
     ui.click_text("Sign in");
@@ -113,6 +115,37 @@ fn a_new_computer_is_welcomed_back() {
     assert!(!ui.has_text("Sync now"));
     ui.click_text("Bring everything back");
     assert!(matches!(&ui.messages()[..], [Message::BringBack]));
+}
+
+/// ewe Browser is retired (ewe Web, the browser since ewe 0.54, has no
+/// account sync yet): no Overview state names it or its bookmarks, and
+/// nothing sends people to Komble for it.
+#[test]
+fn no_overview_offers_the_retired_browser() {
+    for (scene, query) in [
+        ("overview", ""),
+        ("overview-needs", "error=1&conflicts=3&conflict=newer"),
+        ("overview-offline", "offline=1"),
+        ("overview-new", "scene=new"),
+        ("overview-first", "scene=first"),
+        ("overview-out", "state=out"),
+    ] {
+        let pin = test::dark();
+        let (app, core) = (
+            SyncApp::demo(query, Pane::Overview),
+            test::core::<SyncApp>(),
+        );
+        let mut ui = pin.app(&app, &core);
+        assert!(ui.has_text("Overview"), "{scene}: drawn");
+        // the row's and the promise's title, the welcome line's, the alert's
+        for words in [
+            "ewe Browser",
+            "ewe Browser couldn’t sync",
+            "ewe Browser isn’t installed. Find it in Komble.",
+        ] {
+            assert!(!ui.has_text(words), "{scene}: still says {words:?}");
+        }
+    }
 }
 
 #[test]
@@ -209,7 +242,7 @@ fn a_toggle_says_what_it_did() {
         &core,
         Message::Answer(
             Ask::ConfSet {
-                what: "ewe Browser",
+                what: "Settings & apps",
                 on: true,
             },
             Ok(serde_json::Value::Null),

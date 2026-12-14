@@ -245,7 +245,7 @@ fn a_window_closed_and_opened_again_is_a_new_page() {
     up(&mut app, Message::Mail(MailMsg::Add));
     up(
         &mut app,
-        Message::SetConf("sync.browser", false, "ewe Browser"),
+        Message::SetConf("sync.enabled", false, "Settings & apps"),
     );
     let w = ewe::app::Window::new(
         ewe::iced::window::Id::unique(),

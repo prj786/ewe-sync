@@ -1,12 +1,9 @@
 //! The narrow tier (phase 2d, app.css `@media (max-width: 480px)`): below
 //! 480px the page gives back its side padding, a row's wide trailing part
 //! drops under its text, an alert's actions wrap; above it nothing moves.
-//! Plus the small parity items of 2d: the browser alert's tooltip, rich text
-//! that tests can read.
+//! Plus the small parity items of 2d: rich text that tests can read.
 
-use std::time::Duration;
-
-use ewe::iced::{Event, Point, Rectangle, Size, mouse};
+use ewe::iced::{Rectangle, Size};
 use ewe::test;
 use ewe_sync::app::Pane;
 use ewe_sync::{SyncApp, style};
@@ -69,10 +66,10 @@ fn narrow_overview_drops_the_wide_trails_under_their_rows() {
     let free = bounds(&mut ui, FREE);
     assert!(free.y > host.y + host.height, "{free:?} under {host:?}");
     assert!(ui.has_text("4.1\u{a0}GB free"), "the bold span on its own");
-    // the switches stay beside their text: the rows keep one line each
+    // the switch stays beside its text: the row keeps one line
     let settings = bounds(&mut ui, "Settings & apps");
-    let browser = bounds(&mut ui, "ewe Browser");
-    assert!(browser.y - settings.y < 3.0 * ewe::theme::tokens().size.control_lg);
+    let passwords = bounds(&mut ui, "Passwords");
+    assert!(passwords.y - settings.y < 3.0 * ewe::theme::tokens().size.control_lg);
 }
 
 #[test]
@@ -139,41 +136,6 @@ fn alerts_wrap_their_actions_when_they_do_not_fit() {
     assert!((details.x - again.x).abs() < 0.5, "{details:?}");
 }
 
-/// The frame with the pointer resting on the browser alert's sentence for
-/// longer than a tooltip's delay.
-fn hovered_frame(raw: Option<&str>, stem: &std::path::Path) -> String {
-    let pin = test::dark();
-    let mut app = SyncApp::demo("browser=error", Pane::Overview);
-    app.browser.as_mut().expect("the mock's browser").error = raw.map(String::from);
-    let core = test::core::<SyncApp>();
-    let mut ui = pin.app(&app, &core);
-    let at = bounds(
-        &mut ui,
-        "Try again to send this computer’s bookmarks, history and tabs to your account.",
-    )
-    .center();
-    let moved = |p: Point| Event::Mouse(mouse::Event::CursorMoved { position: p });
-    ui.point_at(at.x, at.y);
-    ui.simulate([moved(at)]);
-    std::thread::sleep(Duration::from_millis(600));
-    ui.simulate([moved(Point::new(at.x + 1.0, at.y))]);
-    ui.snapshot(stem).expect("a frame").hash
-}
-
-#[test]
-fn the_browser_alert_shows_what_the_browser_said_on_hover() {
-    let dir = std::env::temp_dir().join(format!("ewe-sync-tip-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    // an error with no words has no tooltip: the frame is the plain alert
-    let plain = hovered_frame(None, &dir.join("plain"));
-    let tip = hovered_frame(
-        Some("\n  The account didn’t accept the upload (HTTP 403).\nmore"),
-        &dir.join("tip"),
-    );
-    assert_ne!(plain, tip, "hovering shows the error's first line");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 #[test]
 fn signed_out_the_promise_reads_by_its_bold_parts() {
     let pin = test::light();
@@ -182,8 +144,9 @@ fn signed_out_the_promise_reads_by_its_bold_parts() {
         test::core_sized::<SyncApp>(NARROW),
     );
     let mut ui = pin.app(&app, &core);
-    for words in ["Settings & apps", "ewe Browser", "Passwords", "Folders"] {
+    for words in ["Settings & apps", "Passwords", "Folders"] {
         assert!(ui.has_text(words), "missing: {words}");
     }
+    assert!(!ui.has_text("ewe Browser"), "retired: no promise for it");
     assert!(ui.has_text("Passwords · ewe Safe keeps them encrypted in your account"));
 }

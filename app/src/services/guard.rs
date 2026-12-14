@@ -29,8 +29,8 @@ pub fn older_running() -> bool {
 
 /// The pid of a running ewe Sync of another build (0.18's Tauri app, still
 /// running after the update) that keeps the folders, if there is one. A
-/// one-shot run (`--status`, `--check`, `--version`: support, ewe browser, a
-/// login script) prints and exits, keeps nothing and is not one.
+/// one-shot run (`--status`, `--check`, `--version`: support, a login
+/// script) prints and exits, keeps nothing and is not one.
 pub fn older_ewe_sync() -> Option<u32> {
     let me = std::process::id();
     let rd = std::fs::read_dir("/proc").ok()?;
