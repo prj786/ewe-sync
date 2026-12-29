@@ -1,12 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <!-- ewe-sync — the app icon: the dock's line glyph on a dark tile.
-       Tile: design token surface-raised (#151411); glyph: text-primary (#faf9f6).
-       Glyph: lucide-static v1.40.0 "cloud" (ISC) — the shell's Theme.icCloudOk.
-       Regenerate the PNGs with scripts/gen-icons.sh. -->
-  <rect x="4" y="4" width="56" height="56" rx="14" fill="#151411"/>
-  <g transform="translate(15 15) scale(1.4166667)"
-     fill="none" stroke="#faf9f6" stroke-width="2.25"
-     stroke-linecap="round" stroke-linejoin="round">
-    <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1">
+ <!-- ewe Sync — Papirus-style app icon painted in Ewe Dark (master in ewe/icons/apps/io.github.prj786.ewe-sync.svg). -->
+<path style="opacity:.2" d="M18 54a13 13 0 0 1-1.7-25.9A17 17 0 0 1 48.8 25a14 14 0 0 1-1.8 29z"/>
+ <path style="fill:#60b5bb" d="M18 53a13 13 0 0 1-1.7-25.9A17 17 0 0 1 48.8 24a14 14 0 0 1-1.8 29z"/>
+ <path style="fill:#599fa4;opacity:.4" d="M5 40a13 13 0 0 0 13 13h29a14 14 0 0 0 13.9-12.5A14 14 0 0 1 47 51.5H18A13 13 0 0 1 5.1 39.5z"/>
+ <path style="fill:#ffffff;opacity:.22" d="M32.5 13a17 17 0 0 0-16.2 14.1A13 13 0 0 0 5 40a13 13 0 0 0 .1.5A13 13 0 0 1 16.3 28.1 17 17 0 0 1 48.8 25a14 14 0 0 1 12.1 13.5 14 14 0 0 0-12.1-14.5A17 17 0 0 0 32.5 13z"/>
+ <g style="opacity:.2" transform="translate(0 1)">
+  <path style="fill:none;stroke:#000000;stroke-width:3.8;stroke-linecap:round" d="M23.5 34.5a9.5 9.5 0 0 1 16.6-4.5M41.5 37.5a9.5 9.5 0 0 1-16.6 4.5"/>
+  <path style="fill:#000000" d="M42.6 25.2v7.2a.9.9 0 0 1-.9.9h-7.2a.8.8 0 0 1-.6-1.4l7.3-7.3a.8.8 0 0 1 1.4.6z"/>
+  <path style="fill:#000000" d="M22.4 46.8v-7.2a.9.9 0 0 1 .9-.9h7.2a.8.8 0 0 1 .6 1.4l-7.3 7.3a.8.8 0 0 1-1.4-.6z"/>
+ </g>
+ <path style="fill:none;stroke:#ffffff;stroke-width:3.8;stroke-linecap:round" d="M23.5 34.5a9.5 9.5 0 0 1 16.6-4.5M41.5 37.5a9.5 9.5 0 0 1-16.6 4.5"/>
+ <path style="fill:#ffffff" d="M42.6 25.2v7.2a.9.9 0 0 1-.9.9h-7.2a.8.8 0 0 1-.6-1.4l7.3-7.3a.8.8 0 0 1 1.4.6z"/>
+ <path style="fill:#ffffff" d="M22.4 46.8v-7.2a.9.9 0 0 1 .9-.9h7.2a.8.8 0 0 1 .6 1.4l-7.3 7.3a.8.8 0 0 1-1.4-.6z"/>
 </svg>
