@@ -8,7 +8,7 @@
 //! ewe-sync never syncs Safe itself: Safe syncs its own place (`ewe-safe
 //! sync`). This is the one place that shows it and the one button that
 //! asks it to go — rule 6. (ewe Browser, the Electron browser, synced
-//! itself the same way until it was retired in 0.19.2; ewe Web, the browser
+//! itself the same way until it was retired in 0.19.2; Web, the browser
 //! since ewe 0.54, has no account sync yet, so the Overview shows no
 //! browser row.)
 
@@ -70,7 +70,7 @@ pub fn status_line() -> String {
                 "signed_in": crate::tools::cloud_meta().is_some(),
                 "state": if crate::tools::cloud_meta().is_some() { "idle" } else { "signed-out" },
                 "folders": [],
-                "note": "ewe Sync has not run yet on this computer",
+                "note": "Sync has not run yet on this computer",
             })
         })
         .to_string()

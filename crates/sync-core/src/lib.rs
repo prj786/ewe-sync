@@ -1,4 +1,4 @@
-//! ewe Sync's back end, with no UI toolkit (docs/SYNC-LIBEWE.md).
+//! Sync's back end, with no UI toolkit (docs/SYNC-LIBEWE.md).
 //!
 //! Moved out of the Tauri app (0.18's `src-tauri/src`) as it was: the account
 //! (`cloud`), the one file and the machine registry, the folder runner
@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 pub use events::{Emit, Event};
 
-/// The resident half of ewe Sync: the bar's state machine and the folder
+/// The resident half of Sync: the bar's state machine and the folder
 /// runner, for the life of the process (`ewe-sync --hidden` is only this).
 pub struct Service {
     pub bar: Arc<bar::Bar>,
@@ -58,7 +58,7 @@ impl Service {
 
 impl Service {
     /// Another process keeps the folders and feeds the bar (it holds the
-    /// runner lock, or it is the installed ewe Sync): this one only reads.
+    /// runner lock, or it is the installed Sync): this one only reads.
     /// The bar is muted, the runner reads the list and that process's state
     /// file but runs and writes nothing ([`folders::PASSIVE`]).
     pub fn stay_passive(&self) {

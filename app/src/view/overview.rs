@@ -134,7 +134,7 @@ fn promise<'a>() -> Element<'a, Message> {
             promise_line(
                 "lock",
                 "Passwords",
-                "ewe Safe keeps them encrypted in your account",
+                "Safe keeps them encrypted in your account",
             ),
             promise_line(
                 "folder",
@@ -324,7 +324,7 @@ fn welcome_card<'a>(app: &'a SyncApp, now: jiff::Timestamp) -> Element<'a, Messa
                 items.push(promise_line(
                     "check",
                     "Passwords",
-                    "in ewe Safe, after you unlock it",
+                    "in Safe, after you unlock it",
                 ));
             }
             lines(items)
@@ -528,7 +528,7 @@ fn on_this_computer<'a>(
         style::row("Passwords", width)
             .description(safe_text)
             .tile("lock")
-            .trailing(style::trail("Open ewe Safe"))
+            .trailing(style::trail("Open Safe"))
             .trailing(style::chevron())
             .on_press(Message::OpenSafe)
     } else {

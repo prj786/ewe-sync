@@ -322,7 +322,7 @@ fn sign_out_asks_then_signs_out() {
         let mut ui = test::dark().app(&app, &core);
         assert!(ui.has_text("Sign out of cloud.example.net?"));
         assert!(ui.has_text(
-            "Folders, settings and ewe Safe stop syncing on this computer. Nothing is deleted: your files stay here and in your account, and everything picks up again when you sign in."
+            "Folders, settings and Safe stop syncing on this computer. Nothing is deleted: your files stay here and in your account, and everything picks up again when you sign in."
         ));
         ui.click_text("Sign out");
         assert!(matches!(
@@ -379,7 +379,7 @@ fn signed_out_the_form_and_the_providers() {
         "Sign in",
         "Sign in with the browser instead",
         "No account yet?",
-        "ewe Sync can’t create one: only a server’s own sign-up page can. Pick one, sign up in the browser, then come back and sign in.",
+        "Sync can’t create one: only a server’s own sign-up page can. Pick one, sign up in the browser, then come back and sign in.",
         "I run my own",
         "Any Nextcloud you administer",
         "Murena",

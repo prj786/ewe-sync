@@ -12,6 +12,9 @@ const NARROW: Size = Size::new(420.0, 720.0);
 /// the account's free space as the row writes it (a no-break space before
 /// each unit, as `model::fmt_bytes` writes them)
 const FREE: &str = "4.1\u{a0}GB free of 5.4\u{a0}GB";
+/// narrow enough for every wide trail to drop (at 420 "Open Safe" fits beside
+/// its text)
+const NARROWER: Size = Size::new(380.0, 720.0);
 /// compact rail (< 720px) but not narrow: the same rail as at 420
 const COMPACT: Size = Size::new(600.0, 720.0);
 
@@ -52,13 +55,13 @@ fn narrow_overview_drops_the_wide_trails_under_their_rows() {
     let pin = test::dark();
     let (app, core) = (
         SyncApp::demo("", Pane::Overview),
-        test::core_sized::<SyncApp>(NARROW),
+        test::core_sized::<SyncApp>(NARROWER),
     );
     let mut ui = pin.app(&app, &core);
-    // Passwords: "Open ewe Safe ›" under the text, at the row's start
+    // Passwords: "Open Safe ›" under the text, at the row's start
     let title = bounds(&mut ui, "Passwords");
-    let desc = bounds(&mut ui, "Kept by ewe Safe · up to date · 30 min ago");
-    let open = bounds(&mut ui, "Open ewe Safe");
+    let desc = bounds(&mut ui, "Kept by Safe · up to date · 30 min ago");
+    let open = bounds(&mut ui, "Open Safe");
     assert!(open.y > desc.y + desc.height, "{open:?} under {desc:?}");
     assert!(open.x < title.x, "at the row's start: {open:?}");
     // the account's free space under the name (rich text, read by has_text)
@@ -82,7 +85,7 @@ fn wide_enough_nothing_folds() {
         );
         let mut ui = pin.app(&app, &core);
         let title = bounds(&mut ui, "Passwords");
-        let open = bounds(&mut ui, "Open ewe Safe");
+        let open = bounds(&mut ui, "Open Safe");
         assert!(
             open.x > title.x && open.y < title.y + title.height + title.height,
             "{size:?}: beside the text: {open:?} vs {title:?}"
@@ -148,5 +151,5 @@ fn signed_out_the_promise_reads_by_its_bold_parts() {
         assert!(ui.has_text(words), "missing: {words}");
     }
     assert!(!ui.has_text("ewe Browser"), "retired: no promise for it");
-    assert!(ui.has_text("Passwords · ewe Safe keeps them encrypted in your account"));
+    assert!(ui.has_text("Passwords · Safe keeps them encrypted in your account"));
 }

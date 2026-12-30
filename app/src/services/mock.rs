@@ -266,7 +266,7 @@ impl Mock {
     }
 
     /// The answer to `cmd`, or None when `slow=<its name>` (it never answers).
-    /// `passive=1`: another ewe Sync keeps the folders (the window reads).
+    /// `passive=1`: another Sync keeps the folders (the window reads).
     pub fn passive(&self) -> bool {
         self.params.is("passive", "1")
     }

@@ -12,10 +12,10 @@ pkgname=ewe-sync
 # extracts to <repo>-<tag without the leading v>, so the source URL and
 # the directory below follow _tag, never pkgver. The release workflow
 # rewrites both.
-_tag=v0.19.3-beta
-pkgver=0.19.3beta
+_tag=v0.20.0-beta
+pkgver=0.20.0beta
 pkgrel=1
-pkgdesc="ewe Sync — your ewe account: settings, folders and computers in your own Nextcloud"
+pkgdesc="Sync — your ewe account: settings, folders and computers in your own Nextcloud"
 arch=('x86_64' 'aarch64')
 url="https://github.com/prj786/ewe-sync"
 license=('MIT')

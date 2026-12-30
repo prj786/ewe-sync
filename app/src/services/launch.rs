@@ -4,9 +4,9 @@
 //! - `--hidden` — the autostart unit: no window, the bar feed and the folder
 //!   runner only (ignored when a pane or a folder is asked for)
 //! - `--pane <id>` / `--pane=<id>` — open on a pane: overview, folders,
-//!   machine, machines, account, mail, google (public: the shell, ewe Settings
-//!   and ewe Files open them)
-//! - `--add-folder <path>` — open Folders with that folder ready to add (ewe
+//!   machine, machines, account, mail, google (public: the shell, Settings
+//!   and Files open them)
+//! - `--add-folder <path>` — open Folders with that folder ready to add (
 //!   Files' "Keep in your account…")
 //! - `--status`, `--check` — printed by `main` before the window runtime starts
 //! - `--shot=<scene>`, `--mock=<query>`, `--shot-width=`, `--shot-height=` —

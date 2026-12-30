@@ -413,16 +413,16 @@ fn the_nextcloud_app_s_folders_can_be_taken_over() {
         ] {
             assert!(ui.has_text(words), "missing: {words}");
         }
-        ui.click_text("Let ewe Sync take over");
+        ui.click_text("Let Sync take over");
         let msgs = ui.messages();
         assert!(matches!(the_folders(&msgs)[..], [Msg::AskTakeover]));
     }
     run(&mut app, Msg::AskTakeover);
     {
         let mut ui = pin().app(&app, &core);
-        assert!(ui.has_text("Let ewe Sync take over?"));
+        assert!(ui.has_text("Let Sync take over?"));
         assert!(ui.has_text(
-            "The Nextcloud app closes and no longer starts at login. ~/Nextcloud keeps syncing through ewe Sync. Your files stay where they are; the first sync only compares them."
+            "The Nextcloud app closes and no longer starts at login. ~/Nextcloud keeps syncing through Sync. Your files stay where they are; the first sync only compares them."
         ));
         ui.click_text("Take over");
         let msgs = ui.messages();

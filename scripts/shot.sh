@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Launch ewe Sync (the Tauri build or the libewe one) inside a headless cage
+# Launch Sync (the Tauri build or the libewe one) inside a headless cage
 # compositor and screenshot it with grim — nothing appears on the real screen —
 # and print the PSS of the app and its helpers. docs/SYNC-LIBEWE.md, "Shots".
 #
 #   scripts/shot.sh <binary> <theme-dir> <out.png> [app args…]
 #
-# ewe Sync's folder runner pushes and pulls by itself, so a shot is sealed off
+# Sync's folder runner pushes and pulls by itself, so a shot is sealed off
 # from the person's account, whatever the binary does:
 #   - HOME and every XDG dir are a fresh folder (SHOT_HOME to reuse one):
 #     no ewe.conf, no cloud.json, no keyring, no sync state of the person's

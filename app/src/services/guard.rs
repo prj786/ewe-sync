@@ -1,8 +1,8 @@
-//! An ewe Sync from before 0.19 (the Tauri app) takes no runner lock, and an
+//! A Sync from before 0.19 (the Tauri app) takes no runner lock, and an
 //! update replaces the file on disk but not the process: after `pacman -Syu`
 //! 0.18's resident `ewe-sync --hidden` keeps the folders until the session
 //! ends. Two folder runners on the same folders would run the sync engine twice
-//! at once, so ewe Sync looks for a running `ewe-sync` of another build first
+//! at once, so Sync looks for a running `ewe-sync` of another build first
 //! and, finding one, starts no runner of its own (`Service::stay_passive`: its
 //! window still reads everything, and says to log out to finish the update) —
 //! one that keeps the same state folder: a sealed-off shot's process beside the
@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static OLDER: AtomicBool = AtomicBool::new(false);
 
-/// This process found an older ewe Sync keeping the folders (the window says
+/// This process found an older Sync keeping the folders (the window says
 /// so: log out and back in to finish the update).
 pub fn note_older() {
     OLDER.store(true, Ordering::Relaxed);
@@ -27,7 +27,7 @@ pub fn older_running() -> bool {
     OLDER.load(Ordering::Relaxed)
 }
 
-/// The pid of a running ewe Sync of another build (0.18's Tauri app, still
+/// The pid of a running Sync of another build (0.18's Tauri app, still
 /// running after the update) that keeps the folders, if there is one. A
 /// one-shot run (`--status`, `--check`, `--version`: support, a login
 /// script) prints and exits, keeps nothing and is not one.
@@ -59,7 +59,7 @@ pub fn older_ewe_sync() -> Option<u32> {
         if !keeps_folders(&argv) {
             continue;
         }
-        // another home's ewe Sync keeps another home's folders (a sealed-off
+        // another home's Sync keeps another home's folders (a sealed-off
         // shot or test beside the person's session): only one that keeps
         // the same state folder counts. Unreadable, it counts.
         let mine = sync_core::tools::state_dir();

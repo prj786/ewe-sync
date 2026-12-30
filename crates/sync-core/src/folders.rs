@@ -10,7 +10,7 @@
 //! keeps its own local path override, pause switch and run state.
 //!
 //! Every state change is published to `~/.local/state/ewe/sync-folders.json`
-//! (the contract other apps read — ewe Files, ewe-files, ewe-portal)
+//! (the contract other apps read — Files, ewe-files, ewe-portal)
 //! and connected folders get a GTK bookmark, so Nemo and every Open/Save
 //! dialog list them. Everything is the user's own files — no privileges.
 
@@ -540,14 +540,13 @@ fn sync_bookmarks(want: &[PathBuf], ours: &[String]) -> Vec<String> {
 
 /// What a process that does not keep the folders answers when asked to
 /// change or run them ([`Runner::set_passive`]).
-pub const PASSIVE: &str =
-    "Another ewe Sync on this computer keeps your folders. Make changes there.";
+pub const PASSIVE: &str = "Another Sync on this computer keeps your folders. Make changes there.";
 
 pub struct Runner {
     /// where `folders-status` (and the conflict notification's "show") go
     emit: Emit,
     /// another process keeps the folders (it holds the runner lock, or it is
-    /// the installed ewe Sync): this one only reads — no triggers, no runs,
+    /// the installed Sync): this one only reads — no triggers, no runs,
     /// no writes of the list, the state file, the public file or bookmarks
     passive: AtomicBool,
     /// the bar's glyph hears every change of state (there may be no window)
@@ -865,7 +864,7 @@ impl Runner {
             out.push((
                 PathBuf::from(&f.local),
                 format!(
-                    "The Nextcloud app already syncs {}. Let ewe Sync take it over first, or pick another folder.",
+                    "The Nextcloud app already syncs {}. Let Sync take it over first, or pick another folder.",
                     tilde(Path::new(&f.local))
                 ),
             ));
@@ -1238,7 +1237,7 @@ impl Runner {
             if !f.paused && overlaps(local, Path::new(&f.local)) {
                 return Err((
                     format!(
-                        "The Nextcloud app is syncing {} too. Quit it, or let ewe Sync take its folders over.",
+                        "The Nextcloud app is syncing {} too. Quit it, or let Sync take its folders over.",
                         tilde(Path::new(&f.local))
                     ),
                     false,
@@ -1277,13 +1276,13 @@ impl Runner {
             let out = std::process::Command::new("notify-send")
                 .args([
                     "-a",
-                    "ewe Sync",
+                    "Sync",
                     "-i",
                     "folder-sync",
                     "-A",
                     "open=Choose which to keep",
                     &title,
-                    "Both copies are kept. Open ewe Sync to choose which one stays.",
+                    "Both copies are kept. Open Sync to choose which one stays.",
                 ])
                 .stdin(Stdio::null())
                 .stderr(Stdio::null())
@@ -2057,7 +2056,7 @@ mod tests {
         ));
     }
 
-    /// The review's case: the installed ewe Sync keeps the folders, a second
+    /// The review's case: the installed Sync keeps the folders, a second
     /// process is opened. Its window reads; every change or run refuses
     /// before it reads or writes anything (the list would have been written
     /// as `[] + new`, every other folder gone for every computer).

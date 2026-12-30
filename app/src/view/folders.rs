@@ -1,5 +1,5 @@
 //! Folders (Folders.svelte): every folder connected to the account on this
-//! computer — the ones ewe Sync keeps in step, the ones the Nextcloud app
+//! computer — the ones Sync keeps in step, the ones the Nextcloud app
 //! still syncs (with a way to move them here) — what each needs right under
 //! it, then the usual folders one click each and the whole account. Each row
 //! keeps its actions in one ⋯ menu; the add / change sheet and the two
@@ -69,11 +69,11 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     let mut first = true;
     if app.passive() {
         p = p.push(if crate::services::guard::older_running() {
-            inline_alert(Tone::Info, "ewe Sync was updated").description(
+            inline_alert(Tone::Info, "Sync was updated").description(
                 "The version from before the update keeps your folders until you log out. Log out and back in to finish; until then this window only shows them.",
             )
         } else {
-            inline_alert(Tone::Info, "Another ewe Sync keeps these folders").description(
+            inline_alert(Tone::Info, "Another Sync keeps these folders").description(
                 "It is already running on this computer. Add, change and sync folders there; this window only shows them.",
             )
         });
@@ -89,12 +89,12 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
         let label = if st.taking_over {
             "Taking over…"
         } else {
-            "Let ewe Sync take over"
+            "Let Sync take over"
         };
         p = p.push(
             inline_alert(Tone::Info, title)
                 .description(format!(
-                    "Two sync apps on one folder get in each other’s way. ewe Sync can take {} over: the same folders, \
+                    "Two sync apps on one folder get in each other’s way. Sync can take {} over: the same folders, \
                      nothing moves, one place to see them. The Nextcloud app closes and stops starting at login.",
                     if n == 1 { "it" } else { "them" }
                 ))
@@ -198,7 +198,7 @@ fn folder_row<'a>(
     r.into()
 }
 
-/// A folder ewe Sync keeps, and what it needs under it.
+/// A folder Sync keeps, and what it needs under it.
 fn pair_item<'a>(
     app: &'a SyncApp,
     it: &'a PairItem,
@@ -378,7 +378,7 @@ fn attachment<'a>(
             .is_some_and(|x| !x.app.folders.is_empty());
         if e.kind == "app" && app_folders {
             actions.push(
-                button("Let ewe Sync take over…")
+                button("Let Sync take over…")
                     .size(sm)
                     .on_press(ui(Msg::AskTakeover))
                     .into(),
@@ -602,7 +602,7 @@ fn app_menu<'a>(app: &'a SyncApp, local: &str) -> Option<Menu<'a, Message>> {
             )
             .divider()
             .item(
-                menu_item("Let ewe Sync take over…")
+                menu_item("Let Sync take over…")
                     .icon("folder-sync")
                     .disabled(busy)
                     .on_press(ui(Msg::AskTakeover)),
@@ -642,10 +642,10 @@ pub fn question<'a>(app: &'a SyncApp) -> Option<Dialog<'a, Message>> {
             "keep"
         };
         return Some(
-            ewe::widget::dialog("Let ewe Sync take over?")
+            ewe::widget::dialog("Let Sync take over?")
                 .icon("folder-sync")
                 .description(format!(
-                    "The Nextcloud app closes and no longer starts at login. {} {verb} syncing through ewe Sync. \
+                    "The Nextcloud app closes and no longer starts at login. {} {verb} syncing through Sync. \
                      Your files stay where they are; the first sync only compares them.",
                     app_folders.join(", ")
                 ))

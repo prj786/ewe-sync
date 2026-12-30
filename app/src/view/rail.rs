@@ -1,4 +1,4 @@
-//! The rail (Sidebar.svelte): the sheep mark and the name, the sections with
+//! The rail (Sidebar.svelte): the app's icon and the name, the sections with
 //! a count when something there needs you, and in the footer who is signed
 //! in with the state written under the name, then the version in Geist Mono.
 
@@ -16,8 +16,9 @@ use crate::model::{self, Dot};
 pub fn view<'a>(app: &'a SyncApp, compact: bool) -> Element<'a, Message> {
     side_nav(&app.nav, app.pane)
         .on_select(Message::Go)
-        .brand("ewe Sync")
-        .version(format!("ewe Sync {}", env!("CARGO_PKG_VERSION")))
+        .brand("Sync")
+        .app("io.github.prj786.ewe-sync")
+        .version(format!("Sync {}", env!("CARGO_PKG_VERSION")))
         .footer(who(app, compact))
         .compact(compact)
         .into()

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start-up to painted and PSS of ewe Sync — the Tauri build and the libewe one
+# Start-up to painted and PSS of Sync — the Tauri build and the libewe one
 # measured the same way — inside a headless cage, sealed off like shot.sh (a
 # throwaway home, a private runtime dir and session bus, stubs first on PATH).
 #
