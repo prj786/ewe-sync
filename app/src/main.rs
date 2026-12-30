@@ -1,4 +1,4 @@
-//! ewe Sync on libewe. `ewe-sync --version` prints JSON (libewe);
+//! Sync on libewe. `ewe-sync --version` prints JSON (libewe);
 //! `--status` and `--check` print theirs and exit before any window code runs,
 //! as the Tauri app did. See docs/SYNC-LIBEWE.md for the flags and scenes.
 
@@ -21,7 +21,7 @@ fn main() -> ewe::iced::Result {
         println!("{}", sync_core::overview::status_line());
         std::process::exit(0);
     }
-    // The software renderer unless the environment chose one: ewe Files
+    // The software renderer unless the environment chose one: Files
     // measured it 2.5× faster to start and a third of the memory of wgpu for a
     // window of text and glyphs (ewe-apps docs/FILES-LIBEWE.md, "Renderer").
     if std::env::var_os("ICED_BACKEND").is_none() {

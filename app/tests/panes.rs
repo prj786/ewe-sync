@@ -2,7 +2,7 @@
 //! — what a pane leaves behind when another comes up (0.18 unmounted it),
 //! the order Esc answers in, the deep links a second launch brings, the
 //! window closed and opened again (the process stays), and a window that
-//! only reads because another ewe Sync keeps the folders. No task runs.
+//! only reads because another Sync keeps the folders. No task runs.
 
 use std::sync::{Arc, Mutex};
 
@@ -274,7 +274,7 @@ fn a_window_that_only_reads_changes_nothing() {
     assert!(app.passive());
     {
         let mut ui = test::dark().app(&app, &core);
-        assert!(ui.has_text("Another ewe Sync keeps these folders"));
+        assert!(ui.has_text("Another Sync keeps these folders"));
         assert!(ui.has_text("Projects"), "the list still reads");
         // Add folder is off
         ui.click_text("Add folder");

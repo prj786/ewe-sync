@@ -44,7 +44,7 @@ fn mail_lists_the_accounts_and_offers_the_check() {
         "Unread",
         "Check that your accounts answer",
         "Counts the unread mail in every account.",
-        "The unread count of every account shows in Quick settings, and ewe Mail reads and sends from them. Whether new mail also notifies you is the bell on the Inbox page in Quick settings.",
+        "The unread count of every account shows in Quick settings, and Mail reads and sends from them. Whether new mail also notifies you is the bell on the Inbox page in Quick settings.",
     ] {
         assert!(ui.has_text(words), "missing: {words}");
     }
@@ -364,7 +364,7 @@ fn gmail_points_to_the_google_page() {
     let core = test::core::<SyncApp>();
     let mut ui = test::dark().app(&app, &core);
     assert!(ui.has_text("Gmail works best through the Google page"));
-    assert!(ui.has_text("No app password needed there, and ewe Mail can send."));
+    assert!(ui.has_text("No app password needed there, and Mail can send."));
     ui.click_text("Open the Google page");
     assert!(matches!(
         &ui.messages()[..],
@@ -382,7 +382,7 @@ fn removing_asks_first() {
     let core = test::core::<SyncApp>();
     let mut ui = test::dark().app(&app, &core);
     assert!(ui.has_text("Remove sam@example.net?"));
-    assert!(ui.has_text("The account leaves ewe Mail and Quick settings, here and on your other computers once your settings sync, and its password leaves this computer’s keyring. The mailbox itself stays on the server."));
+    assert!(ui.has_text("The account leaves Mail and Quick settings, here and on your other computers once your settings sync, and its password leaves this computer’s keyring. The mailbox itself stays on the server."));
     ui.click_text("Remove account");
     assert!(matches!(&ui.messages()[..], [Message::Mail(Msg::Remove)]));
     // Esc is Cancel

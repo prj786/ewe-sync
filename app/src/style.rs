@@ -1,4 +1,4 @@
-//! The few looks of ewe Sync's page that its own stylesheet (app.css, the
+//! The few looks of Sync's page that its own stylesheet (app.css, the
 //! vendored components.css) set and libewe's components draw otherwise —
 //! each from tokens only, each naming the rule it keeps:
 //!

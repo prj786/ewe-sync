@@ -232,7 +232,7 @@ fn signed_out<'a>(
     }
     let head = container(
         section_header("No account yet?").description(
-            "ewe Sync can’t create one: only a server’s own sign-up page can. Pick one, sign up in the browser, then come back and sign in.",
+            "Sync can’t create one: only a server’s own sign-up page can. Pick one, sign up in the browser, then come back and sign in.",
         ),
     )
     .width(Length::Fill);
@@ -368,7 +368,7 @@ pub fn dialog<'a>(app: &'a SyncApp) -> Option<Dialog<'a, Message>> {
         alert_dialog(title)
             .icon("log-out")
             .description(
-                "Folders, settings and ewe Safe stop syncing on this computer. Nothing is deleted: your files stay here and in your account, and everything picks up again when you sign in.",
+                "Folders, settings and Safe stop syncing on this computer. Nothing is deleted: your files stay here and in your account, and everything picks up again when you sign in.",
             )
             .secondary_action("Cancel", msg(Msg::CancelSignOut))
             .primary_action("Sign out", msg(Msg::SignOut)),

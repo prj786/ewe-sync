@@ -1,13 +1,13 @@
-# Sourced by shot.sh and perf.sh: the stand-ins a sealed-off run of ewe Sync
+# Sourced by shot.sh and perf.sh: the stand-ins a sealed-off run of Sync
 # (either build) finds instead of anything that reaches the person's session,
 # keyring, account or a server. docs/SYNC-LIBEWE.md, "Shots".
 #
 #   make_stubs <home>
 #
-# - <home>/stubs/<name> for the programs ewe Sync starts by name (first on
+# - <home>/stubs/<name> for the programs Sync starts by name (first on
 #   PATH): qs, notify-send, nextcloudcmd, rclone, secret-tool, xdg-open,
 #   ewe-browser, ewe-safe, ewe-safe-app, nextcloud, and the ewe tools by name
-# - <home>/no-tools/bin/<tool> for the ewe tools ewe Sync runs as
+# - <home>/no-tools/bin/<tool> for the ewe tools Sync runs as
 #   `python3 <tool>` from $EWE_REPO/bin (EWE_REPO=<home>/no-tools): ewe-cloud,
 #   ewe-auth, ewe-mail answer as the real ones do in an empty home (signed
 #   out, no client, no mail account); anything else they are asked says

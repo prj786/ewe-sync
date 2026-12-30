@@ -1,4 +1,4 @@
-//! ewe Sync on libewe (docs/SYNC-LIBEWE.md). The back end is `ewe-sync-core`;
+//! Sync on libewe (docs/SYNC-LIBEWE.md). The back end is `ewe-sync-core`;
 //! this crate is the window: the rail, the panes, the toasts, and the
 //! resident process (`--hidden`) that keeps the bar feed and the folder
 //! runner going with no window.
@@ -14,7 +14,7 @@
 //!   the account picture, the guard against a second runner.
 //!
 //! Words are English only, copied verbatim from the Svelte page, which had no
-//! other language: no Fluent catalogue until ewe Sync gets a second language.
+//! other language: no Fluent catalogue until Sync gets a second language.
 
 pub mod account;
 pub mod app;

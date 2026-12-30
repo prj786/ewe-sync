@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=ewe Sync
+Name=Sync
 GenericName=Account
 Comment=Your ewe account: settings, folders and computers in your own Nextcloud
 Exec=ewe-sync

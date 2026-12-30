@@ -1,4 +1,4 @@
-//! ewe Sync, the App: what the Svelte page kept in stores (App.svelte,
+//! Sync, the App: what the Svelte page kept in stores (App.svelte,
 //! stores.js) and did in its handlers, as one state and one `update`.
 //!
 //! - The window exists only while it is on screen, as before: `--hidden`
@@ -170,7 +170,7 @@ pub fn scene(name: &str) -> Option<(Pane, &'static str, Option<ShotStep>)> {
             "",
             Some(ShotStep::Folders(FolderShot::AddFolder)),
         ),
-        // phase 3: another ewe Sync keeps the folders, this window reads
+        // phase 3: another Sync keeps the folders, this window reads
         "folders-passive" => (Pane::Folders, "passive=1", None),
         "overview-passive" => (Pane::Overview, "passive=1", None),
         // ── Mail and Google (phase 2c) ──
@@ -554,7 +554,7 @@ impl SyncApp {
         model::attention(self.cloud.as_ref(), &self.sync, self.folders.as_ref())
     }
 
-    /// Another ewe Sync keeps the folders (`Backend::passive`): this window
+    /// Another Sync keeps the folders (`Backend::passive`): this window
     /// reads them; what would change or run them is off and refused.
     pub fn passive(&self) -> bool {
         self.backend.as_ref().is_some_and(Backend::passive)
@@ -1078,7 +1078,7 @@ pub fn nav(counts: &[(&'static str, usize, model::Tone)]) -> Vec<NavGroup<Pane>>
 impl App for SyncApp {
     type Message = Message;
     const ID: &'static str = "ewe-sync";
-    const NAME: &'static str = "ewe Sync";
+    const NAME: &'static str = "Sync";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
     fn settings() -> Settings {
@@ -1125,7 +1125,7 @@ impl App for SyncApp {
                 let svc = Service::new(events::emitter());
                 if let Some(pid) = crate::services::guard::older_ewe_sync() {
                     eprintln!(
-                        "ewe-sync: an older ewe Sync still runs (pid {pid}) until the session ends; this one reads, its folder runner stays off"
+                        "ewe-sync: an older Sync still runs (pid {pid}) until the session ends; this one reads, its folder runner stays off"
                     );
                     crate::services::guard::note_older();
                     svc.stay_passive();
@@ -1198,7 +1198,7 @@ impl App for SyncApp {
                 self.avatar = h;
                 Task::none()
             }
-            // another ewe Sync keeps the folders: Sync now, Try again, Bring
+            // another Sync keeps the folders: Sync now, Try again, Bring
             // everything back and Start syncing would run or write them
             Message::SyncNow | Message::Retry(..) | Message::BringBack | Message::StartSyncing
                 if self.passive() =>

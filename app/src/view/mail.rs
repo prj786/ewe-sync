@@ -62,7 +62,7 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
         p = p.push(unread(app, width));
     }
     p = p.push(style::note(
-        "The unread count of every account shows in Quick settings, and ewe Mail reads and sends from them. Whether new mail also notifies you is the bell on the Inbox page in Quick settings.",
+        "The unread count of every account shows in Quick settings, and Mail reads and sends from them. Whether new mail also notifies you is the bell on the Inbox page in Quick settings.",
     ));
 
     // the row's menu the app holds (a scene): the same menu, under its ⋯
@@ -207,7 +207,7 @@ fn form_sheet<'a>(f: &'a Form, working: bool) -> Sheet<'a, Message> {
     if f.is_gmail() {
         sh = sh.push(
             inline_alert(Tone::Info, "Gmail works best through the Google page")
-                .description("No app password needed there, and ewe Mail can send.")
+                .description("No app password needed there, and Mail can send.")
                 .action(
                     button("Open the Google page")
                         .size(sm)
@@ -380,7 +380,7 @@ pub fn dialog_of(app: &SyncApp) -> Option<Dialog<'_, Message>> {
         alert_dialog(format!("Remove {}?", a.label()))
             .icon("x")
             .description(
-                "The account leaves ewe Mail and Quick settings, here and on your other computers once your settings sync, and its password leaves this computer’s keyring. The mailbox itself stays on the server.",
+                "The account leaves Mail and Quick settings, here and on your other computers once your settings sync, and its password leaves this computer’s keyring. The mailbox itself stays on the server.",
             )
             .secondary_action("Cancel", mail(Msg::CancelRemove))
             .primary_action("Remove account", mail(Msg::Remove)),

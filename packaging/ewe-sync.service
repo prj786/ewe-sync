@@ -1,5 +1,5 @@
 [Unit]
-Description=ewe Sync — the ewe account app
+Description=Sync — the ewe account app
 PartOf=graphical-session.target
 After=graphical-session.target ewe.service
 

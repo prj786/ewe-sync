@@ -1,6 +1,6 @@
 //! The account's picture: `cloud_avatar` answers a `data:` URL (the bytes
 //! sniffed by the back end); it is decoded to pixels here, on a worker, once
-//! per sign-in — never by the renderer while drawing (ewe Files' gotcha: a PNG
+//! per sign-in — never by the renderer while drawing (Files' gotcha: a PNG
 //! handle is decoded again whenever the raster cache lets it go).
 
 use base64::Engine as _;

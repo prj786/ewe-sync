@@ -44,7 +44,7 @@ pub struct State {
     pub sizes: HashMap<String, (f64, bool)>,
     /// "Stop syncing …?": the folder's key and name.
     pub confirm_remove: Option<(String, String)>,
-    /// "Let ewe Sync take over?"
+    /// "Let Sync take over?"
     pub confirm_takeover: bool,
     /// The takeover runs (its button says "Taking over…").
     pub taking_over: bool,
@@ -59,7 +59,7 @@ pub struct State {
 /// Whose ⋯ menu is open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuFor {
-    /// A folder ewe Sync keeps (its key).
+    /// A folder Sync keeps (its key).
     Pair(String),
     /// A folder the Nextcloud app syncs (its local path).
     App(String),
@@ -325,7 +325,7 @@ pub enum Msg {
     Details(String),
     /// Show all N / Show fewer (key).
     AllFiles(String),
-    /// Let ewe Sync take over…: asks first.
+    /// Let Sync take over…: asks first.
     AskTakeover,
     Takeover,
     CancelTakeover,
@@ -405,7 +405,7 @@ pub enum Shot {
     AllFiles,
     /// Documents' Details.
     Details,
-    /// The Nextcloud app alert's Let ewe Sync take over.
+    /// The Nextcloud app alert's Let Sync take over.
     Takeover,
     /// Projects ⋯ → Change…
     Change,
@@ -554,7 +554,7 @@ fn busy(app: &SyncApp) -> bool {
 }
 
 /// What changes the folders or runs them: refused (and said) while another
-/// ewe Sync keeps them — the view has these off already; a key or a scene
+/// Sync keeps them — the view has these off already; a key or a scene
 /// still lands here.
 fn writes(msg: &Msg) -> bool {
     matches!(
@@ -619,10 +619,10 @@ fn go_remote(app: &mut SyncApp, path: String) -> Task<Message> {
     call(app, Cmd::RemoteList(path.clone()), Ask::Remote(t, path))
 }
 
-/// What a change answers while the ewe Sync from before the update still
+/// What a change answers while the Sync from before the update still
 /// keeps the folders (`services::guard`).
 pub const UPDATING: &str =
-    "ewe Sync was updated. Log out and back in to finish, then change your folders.";
+    "Sync was updated. Log out and back in to finish, then change your folders.";
 
 pub fn update(app: &mut SyncApp, core: &Core, msg: Msg) -> Task<Message> {
     let _ = core;
@@ -1044,7 +1044,7 @@ fn answered(app: &mut SyncApp, ask: Ask, answer: Answer) -> Task<Message> {
                     app.folders = Some(model::read(&v));
                     app.renav();
                     app.say(
-                        "ewe Sync keeps these folders in step now. The Nextcloud app is closed and won’t start at login.",
+                        "Sync keeps these folders in step now. The Nextcloud app is closed and won’t start at login.",
                         Say::Success,
                         Some(9),
                     );

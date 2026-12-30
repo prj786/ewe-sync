@@ -1,4 +1,4 @@
-//! ewe Sync's window under `ewe::test`: what the views show in the mock's
+//! Sync's window under `ewe::test`: what the views show in the mock's
 //! states, what a click sends, and what `update` does with an answer or an
 //! event. No task runs, so nothing is asked of any back end.
 
@@ -21,7 +21,7 @@ fn overview_shows_the_account_and_what_it_keeps() {
         "cloud.example.net · signed in",
         "On this computer",
         "Up to date · 10 min ago",
-        "Kept by ewe Safe · up to date · 30 min ago",
+        "Kept by Safe · up to date · 30 min ago",
         "Documents, Projects, Pictures · 1 needs a decision",
         "Every computer you sign in to gets the same things. Each one can turn any of them off for itself.",
     ] {
@@ -117,7 +117,7 @@ fn a_new_computer_is_welcomed_back() {
     assert!(matches!(&ui.messages()[..], [Message::BringBack]));
 }
 
-/// ewe Browser is retired (ewe Web, the browser since ewe 0.54, has no
+/// ewe Browser is retired (Web, the browser since ewe 0.54, has no
 /// account sync yet): no Overview state names it or its bookmarks, and
 /// nothing sends people to Komble for it.
 #[test]

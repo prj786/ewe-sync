@@ -108,7 +108,7 @@ pub struct AppFolder {
     pub name: String,
 }
 
-/// ewe Safe's place and sync state (`safe_status`).
+/// Safe's place and sync state (`safe_status`).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Safe {
@@ -447,7 +447,7 @@ pub fn folder_error(raw: &str) -> Words {
         return w(
             "app",
             "the Nextcloud app syncs it too",
-            "Two sync apps on one folder get in each other’s way. Let ewe Sync take it over, or quit the Nextcloud app.",
+            "Two sync apps on one folder get in each other’s way. Let Sync take it over, or quit the Nextcloud app.",
         );
     }
     if has(&["can’t sync into itself", "can't sync into itself"]) {
@@ -645,19 +645,19 @@ pub fn settings_text(sync: &Value, now: jiff::Timestamp) -> String {
 
 pub fn safe_text(s: Option<&Safe>, now: jiff::Timestamp) -> String {
     let Some(s) = s else {
-        return "Kept by ewe Safe".into();
+        return "Kept by Safe".into();
     };
     if !s.installed {
-        return "ewe Safe isn’t installed. Find it in Komble.".into();
+        return "Safe isn’t installed. Find it in Komble.".into();
     }
     if s.answered == Some(false) {
-        return "ewe Safe didn’t answer".into();
+        return "Safe didn’t answer".into();
     }
     if !s.set_up {
-        return "Set up ewe Safe to keep your passwords in your account".into();
+        return "Set up Safe to keep your passwords in your account".into();
     }
     if s.place.as_str() == Some("local") {
-        return "Only on this computer. Move them to your account in ewe Safe.".into();
+        return "Only on this computer. Move them to your account in Safe.".into();
     }
     match s.state.as_str() {
         Some("in-sync") => {
@@ -666,10 +666,10 @@ pub fn safe_text(s: Option<&Safe>, now: jiff::Timestamp) -> String {
             } else {
                 String::new()
             };
-            format!("Kept by ewe Safe · up to date{last}")
+            format!("Kept by Safe · up to date{last}")
         }
-        Some(st) if !st.is_empty() => format!("Kept by ewe Safe · {}", st.replace('-', " ")),
-        _ => "Kept by ewe Safe".into(),
+        Some(st) if !st.is_empty() => format!("Kept by Safe · {}", st.replace('-', " ")),
+        _ => "Kept by Safe".into(),
     }
 }
 
@@ -996,7 +996,7 @@ mod tests {
         };
         assert_eq!(
             safe_text(Some(&s), now),
-            "Kept by ewe Safe · up to date · 30 min ago"
+            "Kept by Safe · up to date · 30 min ago"
         );
         let f = Folders {
             pairs: ["Documents", "Projects", "Pictures", "Music"]

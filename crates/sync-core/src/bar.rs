@@ -160,9 +160,9 @@ impl Bar {
                 .filter(|s| !s.is_empty())
                 .or_else(|| c["user"].as_str())
                 .unwrap_or("");
-            format!("ewe Sync — {who}")
+            format!("Sync — {who}")
         } else {
-            "ewe Sync — not signed in".to_string()
+            "Sync — not signed in".to_string()
         };
         let state = if !signed_in {
             "signed-out"
@@ -305,7 +305,7 @@ mod tests {
         let b = Bar::new();
         assert_eq!(b.state().await.0, "signed-out");
         *b.cloud.lock().await = json!({"signed_in": true, "user": "me", "display_name": "Me"});
-        assert_eq!(b.state().await, ("idle".into(), "ewe Sync — Me".into()));
+        assert_eq!(b.state().await, ("idle".into(), "Sync — Me".into()));
         *b.folders.lock().await = Folders {
             syncing: false,
             needs_you: true,
@@ -326,9 +326,9 @@ mod tests {
         // the guard's drop runs its push on the back end's runtime; the counter is down at once
         assert_eq!(b.busy.load(Ordering::SeqCst), 0);
         *b.cloud.lock().await = json!({"signed_in": true, "user": "me", "offline": true});
-        assert_eq!(b.state().await, ("offline".into(), "ewe Sync — me".into()));
+        assert_eq!(b.state().await, ("offline".into(), "Sync — me".into()));
         *b.cloud.lock().await = json!({"signed_in": false});
-        assert_eq!(b.state().await.1, "ewe Sync — not signed in");
+        assert_eq!(b.state().await.1, "Sync — not signed in");
     }
 
     /// A process that does not keep the folders never tells the shell: the

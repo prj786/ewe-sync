@@ -1,7 +1,7 @@
 //! Mail (Mail.svelte, pane id `mail`): any number of IMAP/SMTP mailboxes
 //! (RFC-005, `ewe-mail`). Not tied to the ewe account: the inbox a Nextcloud
 //! provider gives you, one you host, a work account. This pane owns adding,
-//! changing and removing them (ewe Mail and the shell's plugin only read).
+//! changing and removing them (Mail and the shell's plugin only read).
 //!
 //! - Adding and changing happen in a sheet, email first: a complete address
 //!   asks autoconfig for the servers (450 ms after the last key), which stay
