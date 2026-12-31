@@ -205,8 +205,19 @@ impl Mock {
                 }
             ])
         };
+        let waiting = p.is("waiting", "1");
+        let mut pairs = pairs;
+        if let (true, Some(a)) = (waiting, pairs.as_array_mut()) {
+            a.push(json!({
+                "key": "nvim|two-way", "name": "nvim", "state": "waiting", "paused": false, "offline": false,
+                "pair": { "remote": "nvim", "local": "~/.config/nvim", "mode": "two-way", "trigger": "change", "interval": 10, "exclude": [] },
+                "local_effective": "/home/sam/.config/nvim", "running": false, "last_run": 0, "last_ok": false, "last_error": "", "conflicts": [],
+                "waiting": true,
+                "message": "Another computer added this folder. It is a hidden one, so it waits for your OK here."
+            }));
+        }
         let folders = json!({
-            "pairs": pairs, "auto": true, "syncing": false, "conflicts": n_conflicts,
+            "pairs": pairs, "auto": true, "syncing": false, "conflicts": n_conflicts, "waiting": u8::from(waiting),
             "errors": if p.is("error", "1") { 1 } else { 0 },
             "engines": { "nextcloudcmd": true, "rclone": true },
             "app": if app { json!({ "running": true, "folders": [{ "local": "/home/sam/Nextcloud", "remote": "", "paused": false, "name": "Nextcloud" }] }) } else { json!({ "running": false, "folders": [] }) },
@@ -281,6 +292,7 @@ impl Mock {
                 Cmd::FoldersSet(_)
                     | Cmd::FoldersRun(_)
                     | Cmd::FoldersPause(..)
+                    | Cmd::FoldersAllow(..)
                     | Cmd::FoldersResolve(..)
                     | Cmd::FoldersTakeover
                     | Cmd::SyncEverything
@@ -457,6 +469,16 @@ impl Mock {
                     it["paused"] = json!(paused);
                     it["state"] = json!(if *paused { "paused" } else { "synced" });
                 }
+                self.folders.clone()
+            }
+            Cmd::FoldersAllow(key, _) => {
+                if let Some(it) = self.pair_mut(key) {
+                    it["waiting"] = json!(false);
+                    it["message"] = json!("");
+                    it["state"] = json!("syncing");
+                    it["running"] = json!(true);
+                }
+                self.folders["waiting"] = json!(0);
                 self.folders.clone()
             }
             Cmd::FoldersResolve(key, ..) => {

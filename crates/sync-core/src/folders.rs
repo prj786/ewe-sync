@@ -133,11 +133,21 @@ impl Pair {
         if self.trigger == "interval" && !(1..=1440).contains(&self.interval) {
             return Err("interval must be 1–1440 minutes".into());
         }
-        if self.local.trim().is_empty() {
+        let local = self.local.trim();
+        if local.is_empty() {
             return Err("a local folder is required".into());
+        }
+        // The list comes from the account. A path that starts any other way
+        // is not a folder to the engines: rclone reads `:sftp,ssh=…:` as a
+        // remote of its own and runs the program it names, and `-x` is a flag.
+        if !(local == "~" || local.starts_with("~/") || local.starts_with('/')) {
+            return Err(format!("{local} is not a full path"));
         }
         if self.remote.contains("..") || self.local.contains("..") {
             return Err("paths may not contain '..'".into());
+        }
+        if (self.remote.chars().chain(self.local.chars())).any(char::is_control) {
+            return Err("paths may not contain control characters".into());
         }
         if self.exclude.iter().any(|e| e.contains('\n')) {
             return Err("exclude patterns are one per line".into());
@@ -190,6 +200,14 @@ fn overlaps(a: &Path, b: &Path) -> bool {
     a == b || a.starts_with(&b) || b.starts_with(&a)
 }
 
+fn overlap_words(a: &Path, b: &Path) -> String {
+    format!(
+        "{} and {} overlap — a folder can’t sync inside another synced folder",
+        tilde(a),
+        tilde(b)
+    )
+}
+
 /// Where the folders of one machine may go: any folder but the home folder
 /// itself (or one above it), never one inside another, never on top of a
 /// folder another engine owns (`blocked`: the account's mount, the
@@ -212,11 +230,7 @@ pub fn check_layout(
         }
         for (_, b) in &locals[i + 1..] {
             if overlaps(&a, b) {
-                return Err(format!(
-                    "{} and {} overlap — a folder can’t sync inside another synced folder",
-                    tilde(&a),
-                    tilde(b)
-                ));
+                return Err(overlap_words(&a, b));
             }
         }
         for (p, why) in blocked {
@@ -226,6 +240,97 @@ pub fn check_layout(
         }
     }
     Ok(())
+}
+
+// ── folders another computer added ──────────────────────────────────────────
+//
+// The list syncs, so whoever can write the account's copy of ewe.conf names
+// the folders of every signed-in computer. An ordinary one starts by itself:
+// that is what Sync is for. ~/.ssh to upload, or ~/.config/autostart to
+// download into, waits until somebody at THIS computer says yes.
+
+/// May a folder of the list run on this computer?
+#[derive(Clone, Debug, PartialEq)]
+enum Gate {
+    Open,
+    /// a [`delicate`] folder nobody said yes to here: what the window says
+    Waits(String),
+    /// never, whoever asks (the home folder itself, one inside another)
+    Refused(String),
+}
+
+/// Where a path leads right now: its links followed, as far as it exists.
+fn resolve(p: &Path) -> PathBuf {
+    let p = clean(p);
+    for a in p.ancestors() {
+        if let Ok(real) = a.canonicalize() {
+            return match p.strip_prefix(a) {
+                Ok(rest) if !rest.as_os_str().is_empty() => real.join(rest),
+                _ => real,
+            };
+        }
+    }
+    p
+}
+
+/// Why a folder needs a yes on this computer, as the window says it; None =
+/// an ordinary folder. Hidden folders hold keys and what starts at login,
+/// ~/bin holds programs, and outside home is not the person's files. A link
+/// counts as the folder it leads to.
+pub(crate) fn delicate(local: &Path, home: &Path) -> Option<String> {
+    let real_home = resolve(home);
+    let why = |p: &Path| -> Option<&'static str> {
+        let Some(rel) = [home, &real_home]
+            .iter()
+            .find_map(|h| p.strip_prefix(h).ok())
+        else {
+            return Some("It is outside your home folder");
+        };
+        let mut names = rel.iter().map(|n| n.to_string_lossy());
+        if names.clone().any(|n| n.starts_with('.')) {
+            Some("It is a hidden one")
+        } else if names.next().is_some_and(|n| n == "bin") {
+            Some("Programs you run live there")
+        } else {
+            None
+        }
+    };
+    let real = resolve(local);
+    let words = match why(&clean(local)) {
+        Some(w) => w.to_string(),
+        None => why(&real).map(|_| format!("It leads to {}", tilde(&real)))?,
+    };
+    Some(format!(
+        "Another computer added this folder. {words}, so it waits for your OK here."
+    ))
+}
+
+/// The verdict on every folder of the list — where it is here, and whether
+/// this computer said yes to it — in the list's order. Of two that overlap
+/// the first keeps running; one that waits or is refused is in nobody's way.
+fn gates(list: &[(PathBuf, bool)], home: &Path) -> Vec<Gate> {
+    let real_home = resolve(home);
+    let mut open: Vec<(PathBuf, PathBuf)> = Vec::new();
+    list.iter()
+        .map(|(local, yes)| {
+            let real = resolve(local);
+            let alone = |p: &Path, h: &Path| check_layout(&[(String::new(), p.into())], h, &[]);
+            if let Err(e) = alone(local, home).and_then(|()| alone(&real, &real_home)) {
+                return Gate::Refused(e);
+            }
+            if let (false, Some(why)) = (yes, delicate(local, home)) {
+                return Gate::Waits(why);
+            }
+            if let Some((other, _)) = open
+                .iter()
+                .find(|(l, r)| overlaps(l, local) || overlaps(r, &real))
+            {
+                return Gate::Refused(overlap_words(other, local));
+            }
+            open.push((local.clone(), real));
+            Gate::Open
+        })
+        .collect()
 }
 
 // ── per-machine state: ~/.local/state/ewe/ewe-sync.json ─────────────────────
@@ -248,6 +353,10 @@ pub struct PairState {
     /// the account folder's ETag after the last good run
     #[serde(default)]
     pub remote_etag: String,
+    /// the local folder somebody at this computer said yes to ([`gates`]).
+    /// The path, not a flag: an account that moves the folder is asked again
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<String>,
     /// live only — never persisted
     #[serde(skip)]
     pub running: bool,
@@ -255,8 +364,31 @@ pub struct PairState {
     pub offline: bool,
 }
 
+impl PairState {
+    fn say_yes(&mut self, local: &Path) {
+        self.allowed = Some(clean(local).display().to_string());
+    }
+
+    fn said_yes(&self, local: &Path) -> bool {
+        self.allowed.as_deref().map(Path::new) == Some(clean(local).as_path())
+    }
+}
+
+/// Where a pair lives on this computer: its override here, else the path
+/// every computer shares.
+fn local_of(p: &Pair, st: Option<&PairState>) -> PathBuf {
+    expand_local(
+        st.and_then(|s| s.local_override.as_deref())
+            .unwrap_or(&p.local),
+    )
+}
+
 #[derive(Serialize, Deserialize, Default)]
 struct StateFile {
+    /// written by a Sync that asks about folders other computers add; a file
+    /// without it is an older Sync's ([`keep_what_ran`], once)
+    #[serde(default)]
+    asks: bool,
     #[serde(default)]
     pairs: HashMap<String, PairState>,
     /// GTK bookmarks ewe-sync added (only these are ever removed again)
@@ -278,10 +410,34 @@ pub fn public_path() -> PathBuf {
 }
 
 fn load_state() -> StateFile {
-    std::fs::read_to_string(state_path())
+    let mut f = std::fs::read_to_string(state_path())
         .ok()
         .and_then(|s| serde_json::from_str::<StateFile>(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if !f.asks {
+        let ran = std::fs::read_to_string(public_path())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or(Value::Null);
+        keep_what_ran(&mut f, &ran);
+    }
+    f
+}
+
+/// The update to a Sync that asks: what this computer already synced goes on
+/// without a question. The old state file knows a folder by its key alone, so
+/// the path comes from what that Sync last published (`sync-folders.json`),
+/// never from ewe.conf — the account may have changed it since.
+fn keep_what_ran(f: &mut StateFile, published: &Value) {
+    for i in published["folders"].as_array().into_iter().flatten() {
+        let (Some(key), Some(local)) = (i["key"].as_str(), i["local"].as_str()) else {
+            continue;
+        };
+        if let Some(st) = f.pairs.get_mut(key) {
+            st.say_yes(Path::new(local));
+        }
+    }
+    f.asks = true;
 }
 
 fn now() -> u64 {
@@ -619,6 +775,7 @@ impl Runner {
         let pairs = self.state.lock().await.clone();
         let (bookmarks, takeover) = self.extra.lock().await.clone();
         let f = StateFile {
+            asks: true,
             pairs,
             bookmarks,
             takeover,
@@ -633,14 +790,55 @@ impl Runner {
         let st = self.state.lock().await;
         pairs
             .iter()
-            .map(|p| {
-                expand_local(
-                    &st.get(&p.key())
-                        .and_then(|s| s.local_override.clone())
-                        .unwrap_or_else(|| p.local.clone()),
-                )
-            })
+            .map(|p| local_of(p, st.get(&p.key())))
             .collect()
+    }
+
+    /// Every folder of the list, where it is here, and whether it may run —
+    /// judged now: a link may lead somewhere else than a minute ago.
+    async fn judged(&self) -> Vec<(Pair, PathBuf, Gate)> {
+        let pairs = self.pairs.lock().await.clone();
+        let list: Vec<(PathBuf, bool)> = {
+            let st = self.state.lock().await;
+            pairs
+                .iter()
+                .map(|p| {
+                    let s = st.get(&p.key());
+                    let local = local_of(p, s);
+                    let yes = s.is_some_and(|s| s.said_yes(&local));
+                    (local, yes)
+                })
+                .collect()
+        };
+        let verdicts = gates(&list, &home());
+        pairs
+            .into_iter()
+            .zip(list)
+            .zip(verdicts)
+            .map(|((p, (local, _)), gate)| (p, local, gate))
+            .collect()
+    }
+
+    /// The folders that may run here.
+    async fn open(&self) -> Vec<(Pair, PathBuf)> {
+        self.judged()
+            .await
+            .into_iter()
+            .filter(|(_, _, gate)| *gate == Gate::Open)
+            .map(|(p, local, _)| (p, local))
+            .collect()
+    }
+
+    /// The folder with this key when it may run here, else what to say. The
+    /// one gate: every run, and every change of a folder's files, asks it
+    /// right before it starts.
+    async fn admitted(&self, key: &str) -> Result<(Pair, PathBuf), String> {
+        let found = self.judged().await.into_iter().find(|f| f.0.key() == key);
+        match found {
+            Some((p, local, Gate::Open)) => Ok((p, local)),
+            Some((_, _, Gate::Waits(why) | Gate::Refused(why))) => Err(why),
+            None => Err("no such folder pair".into()),
+        }
     }
 
     /// The Nextcloud app's folders that it still owns: the app runs or
@@ -682,21 +880,44 @@ impl Runner {
     }
 
     pub async fn snapshot(&self) -> Value {
-        let pairs = self.pairs.lock().await.clone();
+        let judged = self.judged().await;
         let auto = *self.auto.lock().await;
         let (apps, app_running) = self.app_folders().await;
         let state = self.state.lock().await.clone();
         let takeover = self.extra.lock().await.1.clone();
         let mut items: Vec<Value> = Vec::new();
-        for p in &pairs {
-            let st = state.get(&p.key()).cloned().unwrap_or_default();
-            let local = expand_local(&st.local_override.clone().unwrap_or_else(|| p.local.clone()));
+        for (p, local, gate) in &judged {
+            let mut st = state.get(&p.key()).cloned().unwrap_or_default();
+            let mut word = Self::pair_state_word(&st, auto);
+            let mut message = "";
+            match gate {
+                Gate::Open => {}
+                Gate::Waits(why) => {
+                    message = why;
+                    // conflicts and a last run belong to another path
+                    st.conflicts.clear();
+                    st.last_error.clear();
+                    if !st.paused {
+                        word = "waiting";
+                    }
+                }
+                Gate::Refused(why) => {
+                    st.last_error = why.clone();
+                    st.conflicts.clear();
+                    if !st.paused {
+                        word = "error";
+                    }
+                }
+            }
             items.push(json!({
                 "key": p.key(),
                 "pair": p,
-                "name": p.name(&local),
+                "name": p.name(local),
                 "local_effective": local.display().to_string(),
-                "state": Self::pair_state_word(&st, auto),
+                "state": word,
+                // it runs only after a yes on this computer, and why
+                "waiting": matches!(gate, Gate::Waits(_)),
+                "message": message,
                 "running": st.running,
                 "paused": st.paused,
                 "offline": st.offline,
@@ -739,8 +960,12 @@ impl Runner {
             "pairs": items,
             "auto": auto,
             "syncing": state.values().any(|s| s.running),
-            "conflicts": state.values().map(|s| s.conflicts.len()).sum::<usize>(),
+            "conflicts": items
+                .iter()
+                .filter_map(|i| i["conflicts"].as_array().map(Vec::len))
+                .sum::<usize>(),
             "errors": items.iter().filter(|i| i["state"] == "error").count(),
+            "waiting": items.iter().filter(|i| i["state"] == "waiting").count(),
             "engines": { "nextcloudcmd": which(nccmd::BIN), "rclone": which(rc::BIN) },
             "app": { "running": app_running, "folders": app_items },
             "account_folder": { "path": af.display().to_string(), "state": af_state },
@@ -753,7 +978,21 @@ impl Runner {
         let meta = cloud_meta();
         let auto = snap["auto"].as_bool().unwrap_or(false);
         let mut folders: Vec<Value> = Vec::new();
+        // not synced here, so not among the folders: Files lists those
+        let mut waiting: Vec<Value> = Vec::new();
         for i in snap["pairs"].as_array().cloned().unwrap_or_default() {
+            if i["waiting"] == true {
+                waiting.push(json!({
+                    "key": i["key"],
+                    "name": i["name"],
+                    "local": i["local_effective"],
+                    "remote": norm_remote(i["pair"]["remote"].as_str().unwrap_or("")),
+                    "mode": i["pair"]["mode"],
+                    "state": i["state"],
+                    "message": i["message"],
+                }));
+                continue;
+            }
             let ok = i["last_ok"].as_bool().unwrap_or(false);
             folders.push(json!({
                 "key": i["key"],
@@ -788,12 +1027,12 @@ impl Runner {
                 "error": "",
             }));
         }
-        let any = |w: &str| folders.iter().any(|f| f["state"] == w);
+        let any = |w: &str| folders.iter().chain(&waiting).any(|f| f["state"] == w);
         let state = if meta.is_none() {
             "signed-out"
         } else if any("syncing") {
             "syncing"
-        } else if any("error") || any("conflict") {
+        } else if any("error") || any("conflict") || any("waiting") {
             "attention"
         } else if !auto {
             "paused"
@@ -817,6 +1056,7 @@ impl Runner {
             "auto": auto,
             "state": state,
             "folders": folders,
+            "waiting": waiting,
             "account_folder": snap["account_folder"],
         })
     }
@@ -832,15 +1072,6 @@ impl Runner {
             bar.note_folders(&v).await;
         }
         (self.emit)(Event::new("folders-status", v));
-    }
-
-    async fn effective_local(&self, p: &Pair) -> PathBuf {
-        let st = self.state.lock().await;
-        let l = st
-            .get(&p.key())
-            .and_then(|s| s.local_override.clone())
-            .unwrap_or_else(|| p.local.clone());
-        expand_local(&l)
     }
 
     /// What no folder of this machine may sit on: the whole account while it
@@ -929,11 +1160,12 @@ impl Runner {
             let keys: Vec<String> = pairs.iter().map(Pair::key).collect();
             self.state.lock().await.retain(|k, _| keys.contains(k));
         }
-        for p in &pairs {
+        // a folder that waits gets no trigger: nothing is watched or created
+        let open = self.open().await;
+        for (p, local) in &open {
             let key = p.key();
-            let local = self.effective_local(p).await;
             match p.trigger.as_str() {
-                "change" => self.watch(key.clone(), local).await,
+                "change" => self.watch(key.clone(), local.clone()).await,
                 "interval" => {
                     let me = self.clone();
                     let mins = p.interval.max(1);
@@ -950,7 +1182,7 @@ impl Runner {
         }
         if catch_up {
             let me = self.clone();
-            let keys: Vec<String> = pairs.iter().map(Pair::key).collect();
+            let keys: Vec<String> = open.iter().map(|(p, _)| p.key()).collect();
             self.tasks.lock().await.push(crate::rt::spawn(async move {
                 tokio::time::sleep(start_delay()).await;
                 for k in keys {
@@ -968,7 +1200,7 @@ impl Runner {
         let af = clean(&account_folder());
         let xdg: Vec<PathBuf> = user_dirs().into_iter().map(|(_, p)| clean(&p)).collect();
         let mut want: Vec<PathBuf> = Vec::new();
-        for l in self.locals().await {
+        for (_, l) in self.open().await {
             let l = clean(&l);
             if l != h && l != af && !xdg.contains(&l) && !want.contains(&l) {
                 want.push(l);
@@ -1070,12 +1302,11 @@ impl Runner {
             return;
         }
         let pairs: Vec<Pair> = self
-            .pairs
-            .lock()
+            .open()
             .await
-            .iter()
+            .into_iter()
+            .map(|(p, _)| p)
             .filter(|p| p.trigger == "change" && p.mode != "upload")
-            .cloned()
             .collect();
         if pairs.is_empty() {
             return;
@@ -1165,25 +1396,22 @@ impl Runner {
 
     pub async fn run(&self, key: &str) -> Result<Value, String> {
         self.own()?;
-        let pair = self
-            .pairs
-            .lock()
-            .await
-            .iter()
-            .find(|p| p.key() == key)
-            .cloned();
-        let Some(pair) = pair else {
-            self.queued.lock().await.remove(key);
-            return Err("no such folder pair".into());
-        };
         let _guard = self.run_lock.lock().await;
         self.queued.lock().await.remove(key);
+        // after the wait for the run before it: the list or a link may have
+        // changed meanwhile
+        let (pair, local) = match self.admitted(key).await {
+            Ok(found) => found,
+            Err(why) => {
+                self.emit().await;
+                return Err(why);
+            }
+        };
         {
             let mut st = self.state.lock().await;
             st.entry(key.to_string()).or_default().running = true;
         }
         self.emit().await;
-        let local = self.effective_local(&pair).await;
         let result = self.run_checked(&pair, &local).await;
         let conflicts = if pair.mode == "two-way" && local.is_dir() {
             scan_conflicts(&local)
@@ -1299,9 +1527,13 @@ impl Runner {
         if self.passive() {
             return json!({ "ok": false, "failed": [], "error": PASSIVE });
         }
-        let keys: Vec<String> = self.pairs.lock().await.iter().map(Pair::key).collect();
+        let judged = self.judged().await;
         let mut failed: Vec<String> = Vec::new();
-        for k in keys {
+        for (p, _, gate) in judged {
+            if matches!(gate, Gate::Waits(_)) {
+                continue;
+            }
+            let k = p.key();
             let paused = self
                 .state
                 .lock()
@@ -1381,6 +1613,16 @@ fn exclude_file(pair: &Pair) -> Result<Option<PathBuf>, String> {
     if pair.exclude.is_empty() {
         return Ok(None);
     }
+    let lines = pair.exclude.iter().map(|e| e.trim().to_string());
+    list_file(pair, "exclude", lines).map(Some)
+}
+
+/// Patterns for an engine, one per line, in a file of this pair's own.
+fn list_file(
+    pair: &Pair,
+    kind: &str,
+    lines: impl Iterator<Item = String>,
+) -> Result<PathBuf, String> {
     let dir = state_dir().join("ewe-sync-home");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut h: u64 = 1469598103934665603;
@@ -1388,14 +1630,44 @@ fn exclude_file(pair: &Pair) -> Result<Option<PathBuf>, String> {
         h ^= b as u64;
         h = h.wrapping_mul(1099511628211);
     }
-    let f = dir.join(format!("exclude-{h:016x}.lst"));
+    let f = dir.join(format!("{kind}-{h:016x}.lst"));
     let mut body = String::new();
-    for e in &pair.exclude {
-        body.push_str(e.trim());
+    for e in lines {
+        body.push_str(&e);
         body.push('\n');
     }
     std::fs::write(&f, body).map_err(|e| e.to_string())?;
-    Ok(Some(f))
+    Ok(f)
+}
+
+/// The linked folders inside a folder, as rclone patterns. rclone does not
+/// read through a link, but it writes through one: with ~/Projects/cfg →
+/// ~/.config, a `cfg/autostart/x.desktop` in the account would land there.
+/// (Uploads and nextcloudcmd leave links alone by themselves.)
+fn linked_folders(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            // the entry's own type: a link is not followed here either
+            let Ok(kind) = e.file_type() else { continue };
+            let p = e.path();
+            if kind.is_dir() {
+                stack.push(p);
+            } else if kind.is_symlink() && p.is_dir() {
+                let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy();
+                let mut pattern = String::from("/");
+                for c in rel.chars() {
+                    if matches!(c, '*' | '?' | '[' | ']' | '{' | '}' | '\\') {
+                        pattern.push('\\');
+                    }
+                    pattern.push(c);
+                }
+                out.push(pattern + "/**");
+            }
+        }
+    }
+    out
 }
 
 async fn run_pair(pair: &Pair, local: &Path, c: &Creds) -> Result<(), String> {
@@ -1523,6 +1795,11 @@ async fn run_rclone(pair: &Pair, local: &Path, c: &Creds) -> Result<(), String> 
     if pair.mode == "upload" {
         cmd.arg(local).arg(&remote);
     } else {
+        let links = linked_folders(local);
+        if !links.is_empty() {
+            cmd.arg("--exclude-from")
+                .arg(list_file(pair, "links", links.into_iter())?);
+        }
         cmd.arg(&remote).arg(local);
     }
     let pfx = format!("RCLONE_CONFIG_{}_", rc::REMOTE);
@@ -1582,12 +1859,43 @@ pub async fn folders_set(r: &Arc<Runner>, pairs: Vec<Pair>) -> Result<Value, Str
         }
         seen.push(k);
     }
-    r.check(&pairs, &HashMap::new()).await?;
-    let before: Vec<String> = r.pairs.lock().await.iter().map(Pair::key).collect();
+    let before = r.judged().await;
+    let was = |p: &Pair, local: &Path| {
+        before
+            .iter()
+            .find(|(q, l, _)| q.key() == p.key() && l == local)
+            .map(|(_, _, gate)| gate)
+    };
+    // The window sends the whole list back. A folder that cannot run anyway
+    // must not stop the save — or it could never be taken off the list.
+    let (mut added, mut checked) = (Vec::new(), Vec::new());
+    {
+        let st = r.state.lock().await;
+        for p in &pairs {
+            let local = local_of(p, st.get(&p.key()));
+            match was(p, &local) {
+                None => {
+                    added.push((p.key(), local));
+                    checked.push(p.clone());
+                }
+                Some(Gate::Open) => checked.push(p.clone()),
+                Some(_) => {}
+            }
+        }
+    }
+    r.check(&checked, &HashMap::new()).await?;
     write_pairs(&pairs).await?;
+    {
+        // Saving says yes to what this computer added or moved. What was on
+        // the list already came from somewhere: if it waits, it still waits.
+        let mut st = r.state.lock().await;
+        for (k, local) in &added {
+            st.entry(k.clone()).or_default().say_yes(local);
+        }
+    }
     r.reload(false).await;
     for p in &pairs {
-        if !before.contains(&p.key()) {
+        if !before.iter().any(|(q, _, _)| q.key() == p.key()) {
             r.request(&p.key(), false).await;
         }
     }
@@ -1622,6 +1930,34 @@ pub async fn folders_run_all(r: &Arc<Runner>) -> Result<Value, String> {
     Ok(r.run_all().await)
 }
 
+/// Yes, sync this folder here: another computer added it and it waits
+/// ([`delicate`]). `local` is the path the window showed — the yes is for
+/// that one, whatever the account says by now.
+pub async fn folders_allow(r: &Arc<Runner>, key: String, local: String) -> Result<Value, String> {
+    r.own()?;
+    let judged = r.judged().await;
+    let shown = clean(&expand_local(&local));
+    let this = |p: &Pair, l: &Path| p.key() == key && clean(l) == shown;
+    if !judged.iter().any(|(p, l, _)| this(p, l)) {
+        return Err("This folder changed in your account. Look at it again.".into());
+    }
+    let beside: Vec<Pair> = judged
+        .iter()
+        .filter(|(p, l, gate)| *gate == Gate::Open || this(p, l))
+        .map(|(p, _, _)| p.clone())
+        .collect();
+    r.check(&beside, &HashMap::new()).await?;
+    r.state
+        .lock()
+        .await
+        .entry(key.clone())
+        .or_default()
+        .say_yes(&shown);
+    r.reload(false).await;
+    r.request(&key, false).await;
+    Ok(r.snapshot().await)
+}
+
 /// This machine's local path for a pair (the definition's path is the
 /// default shared by every machine).
 pub async fn folders_local_override(
@@ -1643,7 +1979,12 @@ pub async fn folders_local_override(
     r.check(&pairs, &ov).await?;
     {
         let mut st = r.state.lock().await;
-        st.entry(key).or_default().local_override = local.map(|s| s.trim().to_string());
+        let s = st.entry(key).or_default();
+        s.local_override = local.map(|s| s.trim().to_string());
+        // chosen here; back to the shared path is the account's word again
+        if let Some(l) = s.local_override.clone() {
+            s.say_yes(&expand_local(&l));
+        }
     }
     r.reload(false).await;
     Ok(r.snapshot().await)
@@ -1675,15 +2016,7 @@ pub async fn folders_resolve(
     keep: String,
 ) -> Result<Value, String> {
     r.own()?;
-    let pair = r
-        .pairs
-        .lock()
-        .await
-        .iter()
-        .find(|p| p.key() == key)
-        .cloned()
-        .ok_or("no such folder pair")?;
-    let root = r.effective_local(&pair).await;
+    let (_, root) = r.admitted(&key).await?;
     let copy = inside(&root, &path)?;
     let name = copy
         .file_name()
@@ -1726,7 +2059,7 @@ pub async fn folders_takeover(r: &Arc<Runner>) -> Result<Value, String> {
         return Err("The Nextcloud app has no folders for this account.".into());
     }
     let mut pairs = r.pairs.lock().await.clone();
-    let mut added: Vec<String> = Vec::new();
+    let mut added: Vec<(String, PathBuf)> = Vec::new();
     for f in &folders {
         let p = Pair {
             remote: f.remote.clone(),
@@ -1741,7 +2074,7 @@ pub async fn folders_takeover(r: &Arc<Runner>) -> Result<Value, String> {
             q.key() == p.key() || clean(&expand_local(&q.local)) == clean(Path::new(&f.local))
         });
         if !dup {
-            added.push(p.key());
+            added.push((p.key(), PathBuf::from(&f.local)));
             pairs.push(p);
         }
     }
@@ -1763,13 +2096,20 @@ pub async fn folders_takeover(r: &Arc<Runner>) -> Result<Value, String> {
     ncapp::quit().await?;
     let moved = ncapp::disable_autostart(&state_dir().join("nextcloud-app"))?;
     write_pairs(&pairs).await?;
+    {
+        // the paths are this computer's own, from the app's settings here
+        let mut st = r.state.lock().await;
+        for (k, local) in &added {
+            st.entry(k.clone()).or_default().say_yes(local);
+        }
+    }
     r.extra.lock().await.1 = Some(json!({
         "at": now(),
         "autostart_backup": moved,
         "folders": folders.iter().map(|f| f.local.clone()).collect::<Vec<_>>(),
     }));
     r.reload(false).await;
-    for k in &added {
+    for (k, _) in &added {
         r.request(k, false).await;
     }
     Ok(r.snapshot().await)
@@ -1869,6 +2209,10 @@ pub async fn folder_open(r: &Arc<Runner>, path: String) -> Result<(), String> {
     if !known.iter().any(|k| want.starts_with(k)) {
         return Err("not a connected folder".into());
     }
+    // the list names the path: opening a file there would start what it is
+    if !want.is_dir() {
+        return Err(format!("{} isn’t on this computer yet", tilde(&want)));
+    }
     let p = want.display().to_string();
     crate::tools::spawn_reaped("xdg-open", &[&p]);
     Ok(())
@@ -1962,6 +2306,166 @@ mod tests {
         assert_eq!(e, "mounted");
         assert!(check_layout(&l(&["/home/u/Documents"]), h, &blocked).is_ok());
         assert!(check_layout(&l(&["relative/path"]), h, &[]).is_err());
+    }
+
+    /// A folder of a throwaway home: (home, …); the caller removes it.
+    fn a_home(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ewe-sync-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home/Documents")).unwrap();
+        d.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn delicate_folders_are_told_from_ordinary_ones() {
+        let d = a_home("delicate");
+        let h = d.join("home");
+        for p in [
+            "Documents",
+            "Projects/x",
+            "Binders",
+            "my.files/a",
+            "not yet/there",
+        ] {
+            assert_eq!(delicate(&h.join(p), &h), None, "{p}");
+        }
+        for (p, why) in [
+            (".ssh", "hidden"),
+            (".ssh/", "hidden"),
+            ("./.config//autostart", "hidden"),
+            ("Projects/x/.git/hooks", "hidden"),
+            ("bin", "Programs"),
+            ("bin/tools", "Programs"),
+        ] {
+            let said = delicate(&h.join(p), &h).unwrap_or_default();
+            assert!(said.contains(why), "{p}: {said}");
+        }
+        for p in ["/etc", "/home/somebody-else", "/proc/self/root/etc"] {
+            let said = delicate(Path::new(p), &h).unwrap_or_default();
+            assert!(said.contains("outside your home folder"), "{p}: {said}");
+        }
+        // a link is the folder it leads to, also in the middle of a path
+        std::fs::create_dir_all(h.join(".ssh")).unwrap();
+        std::os::unix::fs::symlink(h.join(".ssh"), h.join("Notes")).unwrap();
+        std::os::unix::fs::symlink("/etc", h.join("Documents/more")).unwrap();
+        std::os::unix::fs::symlink(h.join("Documents"), h.join("Docs")).unwrap();
+        for p in ["Notes", "Notes/deeper", "Documents/more"] {
+            let said = delicate(&h.join(p), &h).unwrap_or_default();
+            assert!(said.contains("It leads to"), "{p}: {said}");
+        }
+        assert_eq!(delicate(&h.join("Docs"), &h), None);
+        // a home that is a link itself: its folders are at home
+        let link = d.join("sam");
+        std::os::unix::fs::symlink(&h, &link).unwrap();
+        assert_eq!(delicate(&link.join("Documents"), &link), None);
+        assert!(delicate(&link.join(".ssh"), &link).is_some());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_layout_holds_when_a_folder_runs_too() {
+        let d = a_home("gates");
+        let h = d.join("home");
+        std::os::unix::fs::symlink(&h, h.join("all")).unwrap();
+        std::os::unix::fs::symlink(h.join("Documents"), h.join("Docs")).unwrap();
+        let list: Vec<(PathBuf, bool)> = [
+            ("", true),               // home, whoever says yes
+            ("all", true),            // home behind a link
+            (".config", false),       // waits: in nobody's way
+            (".config/nvim", true),   // said yes here
+            ("Documents", false),     // ordinary
+            ("Documents/Work", true), // inside the one before
+            ("Docs", false),          // the same folder behind a link
+            ("Music", false),
+        ]
+        .map(|(p, yes)| (h.join(p), yes))
+        .to_vec();
+        let said: Vec<&str> = gates(&list, &h)
+            .iter()
+            .map(|g| match g {
+                Gate::Open => "open",
+                Gate::Waits(_) => "waits",
+                Gate::Refused(why) if why.contains("whole home") => "home",
+                Gate::Refused(why) if why.contains("overlap") => "overlap",
+                Gate::Refused(_) => "?",
+            })
+            .collect();
+        assert_eq!(
+            said,
+            ["home", "home", "waits", "open", "open", "overlap", "overlap", "open"]
+        );
+        let above = [(d.clone(), true), (PathBuf::from("/"), true)];
+        assert!(gates(&above, &h)
+            .iter()
+            .all(|g| matches!(g, Gate::Refused(_))));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_download_goes_around_linked_folders() {
+        let d = a_home("links");
+        let h = d.join("home");
+        std::fs::create_dir_all(h.join(".config")).unwrap();
+        std::fs::create_dir_all(h.join("Documents/a")).unwrap();
+        std::fs::write(h.join("x.txt"), "x").unwrap();
+        let link = |to: &str, at: &str| {
+            std::os::unix::fs::symlink(h.join(to), h.join("Documents").join(at)).unwrap()
+        };
+        link(".config", "a/cfg [1]");
+        link(".config", "top");
+        link("x.txt", "file.txt");
+        let mut found = linked_folders(&h.join("Documents"));
+        found.sort();
+        assert_eq!(found, ["/a/cfg \\[1\\]/**", "/top/**"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// rclone takes such a "folder" for a remote and runs the program it
+    /// names; the engines read a leading dash as a flag.
+    #[test]
+    fn a_local_that_is_not_a_path_is_no_folder() {
+        let with = |local: &str| Pair {
+            remote: "x".into(),
+            local: local.into(),
+            mode: "upload".into(),
+            trigger: "change".into(),
+            interval: 10,
+            exclude: Vec::new(),
+            hidden: false,
+        };
+        for l in [
+            ":sftp,ssh=\"touch /tmp/x\":",
+            "-h",
+            "--config=x",
+            "Work",
+            "~sam/x",
+            "~/a\nb",
+        ] {
+            assert!(with(l).validate().is_err(), "{l:?}");
+        }
+        for l in ["~/Work", " ~/Work ", "/srv/data", "~/a:b"] {
+            assert!(with(l).validate().is_ok(), "{l:?}");
+        }
+    }
+
+    #[test]
+    fn an_update_keeps_what_ran_and_nothing_else() {
+        let mut f: StateFile =
+            serde_json::from_str(r#"{"pairs":{"a|upload":{"last_run":1},"b|upload":{}}}"#).unwrap();
+        assert!(!f.asks);
+        let published = json!({ "folders": [
+            { "key": "a|upload", "local": "/home/u/.a/" },
+            { "key": "new|upload", "local": "/home/u/.ssh" },
+        ]});
+        keep_what_ran(&mut f, &published);
+        assert!(f.asks, "once");
+        assert!(f.pairs["a|upload"].said_yes(Path::new("/home/u/.a")));
+        assert!(!f.pairs["a|upload"].said_yes(Path::new("/home/u/.ssh")));
+        assert_eq!(f.pairs["b|upload"].allowed, None);
+        assert!(!f.pairs.contains_key("new|upload"));
+        // it survives the file, and an older file reads as "no yes"
+        let again: StateFile = serde_json::from_str(&serde_json::to_string(&f).unwrap()).unwrap();
+        assert!(again.asks && again.pairs["a|upload"].said_yes(Path::new("/home/u/.a")));
     }
 
     /// The real kernel events, not a hand-made list: reading a watched file
@@ -2129,6 +2633,13 @@ mod tests {
             };
             let k = p.key();
             *r.pairs.lock().await = vec![p];
+            // the temp folder is outside home: it needs this computer's yes
+            r.state
+                .lock()
+                .await
+                .entry(k.clone())
+                .or_default()
+                .say_yes(&d);
             let run = r.run_lock.lock().await;
             let waited = tokio::time::timeout(
                 Duration::from_millis(150),

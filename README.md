@@ -37,7 +37,12 @@ A folder pair is a local folder and a folder in your account. The
 definitions live in `ewe.conf` as `[[sync.folders]]` (remote, local, mode,
 trigger, interval, exclude, hidden) and **follow you to every computer** —
 `ewe-conf sync` merges them like any other shared key, and a running
-ewe-sync picks up folders another computer added and brings them down. The
+ewe-sync picks up folders another computer added and brings them down. A
+hidden folder, `~/bin`, a folder outside home, or a link to one of these is
+different: whoever can write the account could otherwise name `~/.ssh` to
+collect keys or `~/.config/autostart` to plant a program, so it waits, and
+nothing is read, written or created, until you say **Sync it here** on this
+computer (adding it here is that yes; pausing it says no). The
 local path can differ per computer and each computer can pause a folder for
 itself (`~/.local/state/ewe/ewe-sync.json`, which also keeps each pair's
 last run, conflicts and the account folder's ETag).
@@ -49,7 +54,8 @@ last run, conflicts and the account folder's ETag).
   `HOME` under `~/.local/state/ewe/`, so the app password is never on a
   command line.
 - **Upload only / download only** copy with rclone over WebDAV (`copy`: adds
-  and updates, never deletes). rclone is configured through environment
+  and updates, never deletes). A linked folder inside a synced one is left
+  alone in every mode. rclone is configured through environment
   variables for that one process; no config file.
 - **When it runs** ("automatic", the default): when the local folder changes
   (inotify; a burst of writes becomes one run after 5 quiet seconds), when
@@ -58,7 +64,8 @@ last run, conflicts and the account folder's ETag).
   desktop client uses), and once shortly after start. Or every N minutes, or
   once at login. Automatic runs honour the auto-sync switch and the pause;
   "Sync now" always runs.
-- **Where a folder may go:** never your whole home folder, never one synced
+- **Where a folder may go** (checked when you save and again before every
+  run, links followed): never your whole home folder, never one synced
   folder inside another, never inside `~/Nextcloud` while that is the
   account's mount, never on a folder the Nextcloud desktop app syncs.
 - **The Nextcloud desktop app:** its folders for this account (read from

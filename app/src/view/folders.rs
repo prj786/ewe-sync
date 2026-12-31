@@ -265,7 +265,8 @@ fn app_item<'a>(af: &'a AppFolder, running: bool, width: f32) -> Element<'a, Mes
 }
 
 /// What a folder needs, right under it and lined up with its name
-/// (`.row-attach`): its conflicts, or why it couldn't sync.
+/// (`.row-attach`): the yes it waits for, its conflicts, or why it couldn't
+/// sync.
 fn attachment<'a>(
     app: &'a SyncApp,
     it: &'a PairItem,
@@ -277,7 +278,16 @@ fn attachment<'a>(
     let busy = app.busy != Busy::Idle || app.passive();
     let sm = ControlSize::Sm;
     let key = &it.key;
-    let alert = if !it.conflicts.is_empty() {
+    let alert = if it.state == "waiting" {
+        inline_alert(Tone::Warning, format!("Sync {} here?", it.name))
+            .description(it.message.clone())
+            .action(
+                button("Sync it here")
+                    .size(sm)
+                    .id(f::attach_id(key))
+                    .on_press_maybe((!busy).then(|| ui(Msg::Allow(key.clone())))),
+            )
+    } else if !it.conflicts.is_empty() {
         let keep = |path: &str, first: bool| -> Vec<Element<'a, Message>> {
             let mut mine = button("Keep this computer’s").size(sm).on_press_maybe(
                 (!app.passive())
@@ -562,7 +572,7 @@ fn pair_menu<'a>(app: &'a SyncApp, key: &str) -> Option<Menu<'a, Message>> {
             .item(
                 menu_item("Sync now")
                     .icon("refresh-cw")
-                    .disabled(it.running || it.paused || busy)
+                    .disabled(it.running || it.paused || it.waiting || busy)
                     .on_press(ui(Msg::SyncNow(k.clone(), it.name.clone()))),
             )
             .item(pause.disabled(busy).on_press(ui(Msg::Pause(k.clone()))))

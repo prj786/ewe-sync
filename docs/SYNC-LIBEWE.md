@@ -56,10 +56,10 @@ back end stays; the page (`src/*.svelte`, `app.css`, `components.css`, `tokens.c
 
 | file | r/w | contract |
 | --- | --- | --- |
-| `~/.local/state/ewe/sync-folders.json` | w | **public**: `{version: 1, updated_at, signed_in, account, auto, state, folders[{key,name,local,remote,mode,engine,state,last_sync,conflicts,error}], account_folder}` — ewe Files (`places.rs`), `ewe-files`, `ewe-portal` |
-| `~/.local/state/ewe/ewe-sync.json` | rw | per-machine pair state (local override, pause, last run, conflicts, ETag), owned bookmarks, takeover record |
+| `~/.local/state/ewe/sync-folders.json` | w | **public**: `{version: 1, updated_at, signed_in, account, auto, state, folders[{key,name,local,remote,mode,engine,state,last_sync,conflicts,error}], waiting[{key,name,local,remote,mode,state,message}], account_folder}` — `waiting` = folders another computer added that need a yes here, not synced and so not in `folders` — ewe Files (`places.rs`), `ewe-files`, `ewe-portal` |
+| `~/.local/state/ewe/ewe-sync.json` | rw | per-machine pair state (local override, pause, last run, conflicts, ETag, `allowed` = the path this computer said yes to), `asks` (written by a Sync that asks; without it what already ran is kept once), owned bookmarks, takeover record |
 | `~/.local/state/ewe/ewe-sync.lock` | rw | **new**: the folder runner's exclusive lock (one runner per user; see "What is new") |
-| `~/.local/state/ewe/ewe-sync-home/` | w | nextcloudcmd's private HOME: `.netrc` (0600, the app password never on argv), `exclude-*.lst` |
+| `~/.local/state/ewe/ewe-sync-home/` | w | nextcloudcmd's private HOME: `.netrc` (0600, the app password never on argv), `exclude-*.lst`, `links-*.lst` (linked folders a download goes around) |
 | `~/.local/state/ewe/nextcloud-app/` | w | the Nextcloud app's autostart entry after a takeover (kept, not deleted) |
 | `~/.local/state/ewe/restore-preview-<pid>.conf` | rw | the account's ewe.conf for the restore preview, removed after reading |
 | `~/.config/ewe/ewe.conf` | via `ewe-conf` only | keys `sync.enabled`, `sync.folders` (`[[sync.folders]]`), after sign-in `sync.provider/server/user/folder` — rule 1 (`sync.browser`, ewe Browser's switch, is neither read nor set since 0.19.2; a value already there stays) |
