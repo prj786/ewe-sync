@@ -67,6 +67,8 @@ pub enum Cmd {
     GooglePicture(String),
     // Folders (phase 2a)
     FoldersPause(String, bool),
+    /// yes to a folder another computer added: (key, the path shown)
+    FoldersAllow(String, String),
     /// (key, the conflict copy's path, "mine" | "theirs")
     FoldersResolve(String, String, String),
     FoldersTakeover,
@@ -115,6 +117,7 @@ impl Cmd {
             Cmd::GooglePicture(_) => "google_picture",
             // Folders (phase 2a)
             Cmd::FoldersPause(..) => "folders_pause",
+            Cmd::FoldersAllow(..) => "folders_allow",
             Cmd::FoldersResolve(..) => "folders_resolve",
             Cmd::FoldersTakeover => "folders_takeover",
             Cmd::FolderOpen(_) => "folder_open",
@@ -235,6 +238,7 @@ async fn live(svc: Arc<Service>, cmd: Cmd) -> Answer {
         Cmd::GooglePicture(url) => accounts::google_picture(url).await,
         // Folders (phase 2a)
         Cmd::FoldersPause(key, paused) => folders::folders_pause(&svc.runner, key, paused).await,
+        Cmd::FoldersAllow(key, local) => folders::folders_allow(&svc.runner, key, local).await,
         Cmd::FoldersResolve(key, path, keep) => {
             folders::folders_resolve(&svc.runner, key, path, keep).await
         }

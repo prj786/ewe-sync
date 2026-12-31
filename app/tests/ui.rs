@@ -210,6 +210,19 @@ fn the_runner_s_snapshot_updates_the_window() {
 }
 
 #[test]
+fn a_folder_that_waits_for_a_yes_is_on_the_overview() {
+    let pin = test::dark();
+    let (app, core) = (
+        SyncApp::demo("waiting=1", Pane::Overview),
+        test::core::<SyncApp>(),
+    );
+    let mut ui = pin.app(&app, &core);
+    assert!(ui.has_text("Sync nvim here?"));
+    ui.click_text("See the folder");
+    assert!(matches!(&ui.messages()[..], [Message::OpenFolder(k)] if k == "nvim|two-way"));
+}
+
+#[test]
 fn signing_out_elsewhere_clears_the_one_file() {
     let mut app = SyncApp::demo("", Pane::Overview);
     let core = test::core::<SyncApp>();

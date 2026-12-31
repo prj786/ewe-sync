@@ -88,6 +88,9 @@ pub struct PairItem {
     pub last_error: String,
     pub conflicts: Vec<String>,
     pub local_effective: String,
+    /// another computer added it, and it runs here only after a yes: why
+    pub waiting: bool,
+    pub message: String,
     pub pair: Option<Pair>,
 }
 
@@ -223,6 +226,12 @@ pub enum Need {
         name: String,
         raw: String,
     },
+    /// a folder another computer added that waits for a yes on this one
+    Waiting {
+        key: String,
+        name: String,
+        message: String,
+    },
     Settings {
         conflict: &'static str,
         machine: String,
@@ -238,12 +247,15 @@ impl Need {
     /// The pane id that resolves it.
     pub fn route(&self) -> &'static str {
         match self {
-            Need::Conflict { .. } | Need::Error { .. } => "folders",
+            Need::Conflict { .. } | Need::Error { .. } | Need::Waiting { .. } => "folders",
             Need::Settings { .. } | Need::SettingsError { .. } => "machine",
         }
     }
     pub fn is_decision(&self) -> bool {
-        matches!(self, Need::Conflict { .. } | Need::Settings { .. })
+        matches!(
+            self,
+            Need::Conflict { .. } | Need::Waiting { .. } | Need::Settings { .. }
+        )
     }
 }
 
@@ -264,6 +276,12 @@ pub fn attention(cloud: Option<&Cloud>, sync: &Value, folders: Option<&Folders>)
                 key: p.key.clone(),
                 name: p.name.clone(),
                 raw: p.last_error.clone(),
+            });
+        } else if p.state == "waiting" {
+            out.push(Need::Waiting {
+                key: p.key.clone(),
+                name: p.name.clone(),
+                message: p.message.clone(),
             });
         }
     }
@@ -448,6 +466,20 @@ pub fn folder_error(raw: &str) -> Words {
             "app",
             "the Nextcloud app syncs it too",
             "Two sync apps on one folder get in each other’s way. Let Sync take it over, or quit the Nextcloud app.",
+        );
+    }
+    if has(&["is your whole home folder"]) {
+        return w(
+            "home",
+            "it’s your whole home folder",
+            "Change it to a folder inside, like Documents, or stop syncing it.",
+        );
+    }
+    if has(&["inside another synced folder"]) {
+        return w(
+            "overlap",
+            "it overlaps another synced folder",
+            "Change one of the two, or stop syncing it.",
         );
     }
     if has(&["can’t sync into itself", "can't sync into itself"]) {
@@ -691,20 +723,24 @@ pub fn folders_text(f: Option<&Folders>, needs: &[Need]) -> String {
     } else {
         names.join(", ")
     };
-    let conflicts = f.pairs.iter().filter(|p| !p.conflicts.is_empty()).count();
+    let decisions = f
+        .pairs
+        .iter()
+        .filter(|p| !p.conflicts.is_empty() || p.state == "waiting")
+        .count();
     let errors = f
         .pairs
         .iter()
         .filter(|p| p.conflicts.is_empty() && p.state == "error")
         .count();
     let folder_needs = needs.iter().filter(|n| n.route() == "folders").count();
-    if conflicts > 0 && errors == 0 {
+    if decisions > 0 && errors == 0 {
         return format!(
-            "{list} · {conflicts} need{} a decision",
-            if conflicts == 1 { "s" } else { "" }
+            "{list} · {decisions} need{} a decision",
+            if decisions == 1 { "s" } else { "" }
         );
     }
-    if errors > 0 && conflicts == 0 {
+    if errors > 0 && decisions == 0 {
         return format!("{list} · {errors} couldn’t sync");
     }
     if folder_needs > 0 {
@@ -932,6 +968,34 @@ mod tests {
         assert_eq!(
             status_line(Some(&c), Busy::Idle, None, &[]).word,
             "Up to date"
+        );
+    }
+
+    #[test]
+    fn a_folder_that_waits_is_a_decision() {
+        let c = signed_in();
+        let f: Folders = read(&json!({ "auto": true, "pairs": [
+            { "key": "x|upload", "name": ".x", "state": "waiting", "waiting": true, "message": "Why." },
+            // paused here: it was answered with "not on this computer"
+            { "key": "y|upload", "name": ".y", "state": "paused", "paused": true, "waiting": true, "message": "Why." },
+        ]}));
+        let needs = attention(Some(&c), &Value::Null, Some(&f));
+        assert_eq!(
+            needs,
+            vec![Need::Waiting {
+                key: "x|upload".into(),
+                name: ".x".into(),
+                message: "Why.".into()
+            }]
+        );
+        assert_eq!(nav_counts(&needs), vec![("folders", 1, Tone::Warning)]);
+        assert_eq!(
+            status_line(Some(&c), Busy::Idle, Some(&f), &needs).word,
+            "1 needs a decision"
+        );
+        assert_eq!(
+            folders_text(Some(&f), &needs),
+            ".x, .y · 1 needs a decision"
         );
     }
 

@@ -14,8 +14,8 @@ members = [
 # to a client's first one only (libewe third_party/clipboard_wayland/README.ewe.md).
 # Required: libewe calls its set_backend, so without the line the app does not build.
 [patch.crates-io]
-iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "1f6810595bdb61ada2ccb664eb1fdfd7395b5cf3" }
-clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "1f6810595bdb61ada2ccb664eb1fdfd7395b5cf3" }
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "ebc2c5fb303f3d6700d595952a2b1716e5ee9f1b" }
+clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "ebc2c5fb303f3d6700d595952a2b1716e5ee9f1b" }
 
 # The release profile (the Tauri app's until 0.18; profiles in a member manifest
 # are ignored, so it lives here).

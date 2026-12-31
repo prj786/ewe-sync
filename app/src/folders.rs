@@ -313,6 +313,8 @@ pub enum Msg {
     SyncNow(String, String),
     /// Pause or resume on this computer (key).
     Pause(String),
+    /// Sync it here: yes to a folder another computer added (key).
+    Allow(String),
     /// Change… (key).
     Change(String),
     /// Stop syncing… (key): asks first.
@@ -383,6 +385,7 @@ pub enum Ask {
         name: String,
         was_paused: bool,
     },
+    Allow(String),
     Resolve {
         file: String,
         keep: Keep,
@@ -562,6 +565,7 @@ fn writes(msg: &Msg) -> bool {
         Msg::StartAdd
             | Msg::SyncNow(..)
             | Msg::Pause(_)
+            | Msg::Allow(_)
             | Msg::Change(_)
             | Msg::AskStop(_)
             | Msg::Stop
@@ -665,6 +669,18 @@ pub fn update(app: &mut SyncApp, core: &Core, msg: Msg) -> Task<Message> {
             };
             let paused = !it.paused;
             call(app, Cmd::FoldersPause(key, paused), ask)
+        }
+        Msg::Allow(key) => {
+            let Some(it) = items(app).iter().find(|it| it.key == key) else {
+                return Task::none();
+            };
+            // the yes is for the path on screen, not for what the list says later
+            let (name, local) = (it.name.clone(), it.local_effective.clone());
+            if busy(app) {
+                return Task::none();
+            }
+            app.busy = Busy::Folders;
+            call(app, Cmd::FoldersAllow(key, local), Ask::Allow(name))
         }
         Msg::Change(key) => {
             let Some(it) = items(app).iter().find(|it| it.key == key) else {
@@ -1019,6 +1035,22 @@ fn answered(app: &mut SyncApp, ask: Ask, answer: Answer) -> Task<Message> {
             }
             Task::none()
         }
+        Ask::Allow(name) => {
+            app.busy = Busy::Idle;
+            match answer {
+                Ok(v) => {
+                    app.folders = Some(model::read(&v));
+                    app.renav();
+                    app.say(
+                        format!("**{name}** now syncs on this computer"),
+                        Say::Success,
+                        None,
+                    );
+                }
+                Err(e) => app.say(e, Say::Danger, Some(8)),
+            }
+            Task::none()
+        }
         Ask::Resolve { file, keep } => {
             match answer {
                 Ok(v) => {
@@ -1321,6 +1353,7 @@ pub fn state_badge(state: &str) -> (String, ewe::theme::Tone) {
         "offline" => ("Offline", T::Neutral),
         "error" => ("Couldn’t sync", T::Danger),
         "conflict" => ("Needs a decision", T::Warning),
+        "waiting" => ("Needs your OK", T::Warning),
         other => return (other.to_string(), T::Neutral),
     };
     (w.to_string(), t)

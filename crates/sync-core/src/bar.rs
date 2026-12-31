@@ -36,7 +36,8 @@ const POLL: Duration = Duration::from_secs(120);
 #[derive(Default)]
 struct Folders {
     syncing: bool,
-    /// a folder conflict or a folder that keeps failing needs the user
+    /// a folder conflict, a folder that keeps failing or one that waits for
+    /// a yes on this computer needs the user
     needs_you: bool,
 }
 
@@ -135,7 +136,8 @@ impl Bar {
         let f = Folders {
             syncing: snap["syncing"].as_bool().unwrap_or(false),
             needs_you: snap["conflicts"].as_u64().unwrap_or(0) > 0
-                || snap["errors"].as_u64().unwrap_or(0) > 0,
+                || snap["errors"].as_u64().unwrap_or(0) > 0
+                || snap["waiting"].as_u64().unwrap_or(0) > 0,
         };
         *self.folders.lock().await = f;
         self.push(false).await;

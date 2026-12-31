@@ -33,6 +33,15 @@ fn the_folders(msgs: &[Message]) -> Vec<&Msg> {
         .collect()
 }
 
+/// The mock's oldest conflict, as the app writes its day: "Oct 31" during 2026,
+/// "Oct 31, 2026" after it.
+fn oct_31() -> String {
+    let copy = folders::conflict_info("notes/plan (conflicted copy 2026-10-31 153000).md");
+    let words = folders::when_words(copy.when, jiff::Timestamp::now());
+    assert!(words.starts_with("Oct 31"), "{words}");
+    words
+}
+
 #[test]
 fn every_folder_shows_its_state_and_what_it_needs() {
     let pin = test::dark;
@@ -50,7 +59,10 @@ fn every_folder_shows_its_state_and_what_it_needs() {
         "~/Pictures → Photos · upload only · yesterday",
         "Paused",
         "plan.md changed in two places",
-        "In notes. Edited here and in your account (Oct 31). Both copies are kept until you choose.",
+        &format!(
+            "In notes. Edited here and in your account ({}). Both copies are kept until you choose.",
+            oct_31()
+        ),
         "Keep this computer’s",
         "Keep the account’s",
         "Suggested",
@@ -353,7 +365,7 @@ fn many_conflicts_list_three_then_all() {
             "5 files changed in two places",
             "Each was edited here and in your account. Both copies of each are kept until you choose.",
             "plan.md",
-            "notes · Oct 31",
+            &format!("notes · {}", oct_31()),
             "report.odt",
             "budget.ods",
             "Show all 5",
@@ -394,6 +406,43 @@ fn a_failed_folder_explains_and_shows_the_engine_s_words() {
     let mut ui = pin().app(&app, &core);
     assert!(ui.has_text("Hide details"));
     assert!(ui.has_text(&raw));
+}
+
+#[test]
+fn a_folder_that_waits_asks_once_under_its_name() {
+    const NVIM: &str = "nvim|two-way";
+    let pin = test::dark;
+    let mut app = folders::demo("waiting=1");
+    let core = test::core::<SyncApp>();
+    {
+        let mut ui = pin().app(&app, &core);
+        for words in [
+            "~/.config/nvim ↔ nvim",
+            "Needs your OK",
+            "Sync nvim here?",
+            "Another computer added this folder. It is a hidden one, so it waits for your OK here.",
+        ] {
+            assert!(ui.has_text(words), "missing: {words}");
+        }
+        ui.click_text("Sync it here");
+        let msgs = ui.messages();
+        assert!(matches!(the_folders(&msgs)[..], [Msg::Allow(k)] if k == NVIM));
+    }
+    // its menu has no Sync now to press
+    run(&mut app, Msg::Menu(Some(MenuFor::Pair(NVIM.into()))));
+    {
+        let mut ui = pin().app(&app, &core);
+        ui.click_text("Sync now");
+        assert!(the_folders(&ui.messages()).is_empty());
+    }
+    run(&mut app, Msg::Allow(NVIM.into()));
+    assert_eq!(app.busy, Busy::Folders);
+    let after = json!({ "pairs": [{ "key": NVIM, "name": "nvim", "state": "syncing", "running": true,
+        "local_effective": "/home/sam/.config/nvim" }] });
+    run(&mut app, Msg::Answer(Ask::Allow("nvim".into()), Ok(after)));
+    assert_eq!(app.busy, Busy::Idle);
+    let mut ui = pin().app(&app, &core);
+    assert!(!ui.has_text("Sync nvim here?"));
 }
 
 #[test]

@@ -208,11 +208,15 @@ pub async fn restore_preview(runner: &Arc<Runner>) -> Result<Value, String> {
     let creds = runner.creds.get().await;
     let mut out_folders: Vec<Value> = Vec::new();
     for p in pairs.iter().filter(|p| p.validate().is_ok()) {
+        let local = folders::expand_local(&p.local);
+        // it won't come back by itself: Folders asks about it afterwards
+        if folders::delicate(&local, &crate::tools::home()).is_some() {
+            continue;
+        }
         let size = match &creds {
             Some(c) if p.mode != "upload" => remote::size_of(c, &p.remote).await.ok().flatten(),
             _ => None,
         };
-        let local = folders::expand_local(&p.local);
         out_folders.push(json!({
             "name": p.name(&local),
             "local": p.local,
@@ -281,11 +285,13 @@ pub async fn restore_everything(svc: &crate::Service) -> Result<Value, String> {
     }))
 }
 
+/// The folders that start here; one that waits for a yes is not among them.
 async fn folders_keys(r: &Arc<Runner>) -> Vec<String> {
     r.snapshot().await["pairs"]
         .as_array()
         .map(|a| {
             a.iter()
+                .filter(|i| i["waiting"] != true)
                 .filter_map(|i| i["key"].as_str().map(String::from))
                 .collect()
         })

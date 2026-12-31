@@ -213,6 +213,15 @@ fn needs_you<'a>(needs: &[Need], offline: bool, now: jiff::Timestamp) -> Element
                             .on_press(Message::OpenFolder(key.clone())),
                     )
             }
+            Need::Waiting { key, name, message } => {
+                inline_alert(Tone::Warning, format!("Sync {name} here?"))
+                    .description(message.clone())
+                    .action(
+                        button("See the folder")
+                            .size(sm)
+                            .on_press(Message::OpenFolder(key.clone())),
+                    )
+            }
             Need::Settings {
                 conflict,
                 machine,
