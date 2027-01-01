@@ -17,7 +17,7 @@
 //!   devmock.js had them; new here: `unseen=0|error` (the unread check),
 //!   `google=ready` (a valid client, not connected), `gclient=invalid` (a
 //!   file that isn't a Desktop client), `gmail=none`, `gmailstate=scope`,
-//!   `google_fail=1` (the consent fails)
+//!   `google_fail=1` (the consent fails), `calendar=read|none`
 //!
 //! The data is the devmock's with the owner's own details replaced: no real
 //! address, server or host name is ever drawn in a shot.
@@ -443,7 +443,15 @@ impl Mock {
                 if p.is("google", "out") && !self.google_in {
                     json!({ "ok": true, "configured": false, "signed_in": false })
                 } else {
-                    crate::google::mock_status(self.google_in, p.get("gmail"), p.get("gmailstate"))
+                    let mut s = crate::google::mock_status(
+                        self.google_in,
+                        p.get("gmail"),
+                        p.get("gmailstate"),
+                    );
+                    if let (Some(level), true) = (p.get("calendar"), self.google_in) {
+                        s["calendar"] = json!(level);
+                    }
+                    s
                 }
             }
             Cmd::GoogleLogin => {

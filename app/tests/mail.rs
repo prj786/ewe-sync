@@ -477,10 +477,10 @@ fn google_shows_the_client_and_the_account() {
     let (app, core) = (SyncApp::demo("", Pane::Google), test::core::<SyncApp>());
     let mut ui = test::dark().app(&app, &core);
     for words in [
-        "Optional: Gmail in Quick settings and Drive as a folder. Settings sync never uses Google.",
+        "Optional: Google Calendar, Gmail in Quick settings and Drive as a folder. Settings sync never uses Google.",
         "Your Google client",
         "Create a Desktop client",
-        "In the Google Cloud console, with the Gmail and Drive APIs turned on.",
+        "In the Google Cloud console, with the Calendar, Gmail and Drive APIs turned on.",
         "Open the console",
         "Save its file here",
         "~/.config/ewe/oauth-client.json",
@@ -492,6 +492,8 @@ fn google_shows_the_client_and_the_account() {
         "3 unread",
         "Gmail permission",
         "Read, organise and send",
+        "Calendar permission",
+        "Read, add and change events",
         "Drive folder",
         "~/Google Drive",
         "ewe ships no Google client of its own: you make one for yourself. A personal client needs no review; Google shows a warning once that you click through. A mail account set up on the Mail page comes before Gmail in Quick settings.",
@@ -634,6 +636,28 @@ fn a_read_only_permission_offers_a_reconnect() {
 }
 
 #[test]
+fn a_calendar_that_can_only_read_offers_a_reconnect() {
+    let (app, core) = (
+        SyncApp::demo("calendar=read", Pane::Google),
+        test::core::<SyncApp>(),
+    );
+    let mut ui = test::dark().app(&app, &core);
+    assert!(ui.has_text("Read only — Calendar can show events, not add them, until you reconnect"));
+    // mail is full here, so this Reconnect is the calendar's
+    ui.click_text("Reconnect");
+    assert!(matches!(
+        &ui.messages()[..],
+        [Message::Google(google::Msg::Reconnect)]
+    ));
+    let (app, core) = (
+        SyncApp::demo("calendar=none", Pane::Google),
+        test::core::<SyncApp>(),
+    );
+    let mut ui = test::light().app(&app, &core);
+    assert!(ui.has_text("None — reconnect to see and add events"));
+}
+
+#[test]
 fn copying_the_path_says_so() {
     let mut app = SyncApp::demo("", Pane::Google);
     up(&mut app, Message::Google(google::Msg::CopyPath));
@@ -675,6 +699,7 @@ fn every_mail_and_google_scene_has_its_pane() {
         "google-read",
         "google-none",
         "google-scope",
+        "google-calendar-read",
     ] {
         assert_eq!(scene(name).map(|s| s.0), Some(Pane::Google), "{name}");
     }

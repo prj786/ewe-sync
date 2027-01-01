@@ -25,7 +25,7 @@ pub fn view<'a>(app: &'a SyncApp, width: f32) -> Element<'a, Message> {
     let g = &app.google;
     let state = g.client_state();
     let mut p = style::page(width).title("Google").description(
-        "Optional: Gmail in Quick settings and Drive as a folder. Settings sync never uses Google.",
+        "Optional: Google Calendar, Gmail in Quick settings and Drive as a folder. Settings sync never uses Google.",
     );
     if state == ClientState::Invalid {
         p = p.push(
@@ -80,7 +80,9 @@ fn client<'a>(app: &'a SyncApp, narrow: bool) -> Element<'a, Message> {
             ),
             s.control_lg,
         )
-        .description("In the Google Cloud console, with the Gmail and Drive APIs turned on.")
+        .description(
+            "In the Google Cloud console, with the Calendar, Gmail and Drive APIs turned on.",
+        )
         .trailing(style::trail("Open the console"))
         .trailing(icon("external-link").class(TextClass::Secondary))
         .on_press(google(Msg::OpenConsole))
@@ -192,6 +194,32 @@ fn connection<'a>(app: &'a SyncApp, narrow: bool) -> Element<'a, Message> {
                     .into(),
             )),
             None => {}
+        }
+        // Calendar writes events only with a personal client that was granted
+        // it; one connected before Calendar can still read
+        if status["client"].as_str() != Some("shipped") {
+            let missing = |words: &'static str| {
+                line("Calendar permission")
+                    .description(words)
+                    .density(Density::Dense)
+                    .trailing(reconnect())
+                    .narrow(narrow)
+                    .into()
+            };
+            match status["calendar"].as_str().filter(|c| !c.is_empty()) {
+                Some("full") => rows.push((
+                    true,
+                    kv("Calendar permission", "Read, add and change events", false),
+                )),
+                Some("read") => rows.push((
+                    true,
+                    missing(
+                        "Read only — Calendar can show events, not add them, until you reconnect",
+                    ),
+                )),
+                Some(_) => rows.push((true, missing("None — reconnect to see and add events"))),
+                None => {}
+            }
         }
         rows.push((false, kv("Drive folder", "~/Google Drive", true)));
         return well_with(rows);
