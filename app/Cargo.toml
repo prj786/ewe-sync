@@ -1,6 +1,6 @@
 [package]
 name = "ewe-sync"
-version = "0.21.0-beta"
+version = "0.22.0-beta"
 description = "Sync — the ewe account app, on libewe (docs/SYNC-LIBEWE.md)"
 authors = ["scubba"]
 license = "MIT"

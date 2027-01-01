@@ -1,6 +1,6 @@
 [package]
 name = "ewe-sync-core"
-version = "0.21.0-beta"
+version = "0.22.0-beta"
 description = "Sync's back end, no UI toolkit: the account, the one file, the folder runner, the bar feed"
 authors = ["scubba"]
 license = "MIT"
