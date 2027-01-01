@@ -857,7 +857,7 @@ browser's `ewe-sync.ts`, ewe Settings (`--pane`); the files under `~/.local/stat
   app hands over with `Message::Mail|Google`, `Ask::Mail|Google`, `ShotStep::Mail|Google`, one
   hook `accounts_entered(was)` (in `go`, `on_show`, `activate`) and Google in `refresh()` while
   its pane is up. Back end: `Cmd::Mail*`/`Google*` (one block), the mock's answers (one block;
-  new parameters `unseen=0|error`, `google=ready`, `gclient=invalid`, `gmail=none`,
+  new parameters `unseen=0|error`, `google=ready`, `gclient=invalid`, `gmail=none`, `calendar=read`,
   `gmailstate=scope`, `google_fail=1`), `sync_core::accounts::google_picture` (the profile's
   picture, https only, ≤ 4 MB, raster by its bytes — the page drew `<img src>`). Passwords are
   `mail::Secret` (no `Debug`), go to `ewe-mail` on stdin only and leave with the sheet. Scenes:

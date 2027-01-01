@@ -375,6 +375,8 @@ fn google_answer(ask: Ask, answer: Answer) -> Message {
 
 /// The mock's `ewe-auth status` for a query (`google=out|ready`,
 /// `gmail=read|none`, `gmailstate=scope`) — kept beside the pane it feeds.
+/// The client is the person's own and may write events (`calendar=read|none`
+/// changes that, in the mock).
 pub fn mock_status(signed_in: bool, gmail: Option<&str>, state: Option<&str>) -> Value {
     if !signed_in {
         return json!({ "ok": true, "configured": true, "signed_in": false });
@@ -383,6 +385,7 @@ pub fn mock_status(signed_in: bool, gmail: Option<&str>, state: Option<&str>) ->
         "ok": true, "configured": true, "signed_in": true,
         "mail_state": state.unwrap_or("ok"), "mail_unread": 3,
         "mail": match gmail { Some("read") => "read", Some("none") => "none", _ => "full" },
+        "client": "ewe", "calendar": "full",
         "scopes": ["openid", "email", "profile"],
         "profile": { "name": "Sam", "email": "sam@example.net" }
     })

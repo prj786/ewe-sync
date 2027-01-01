@@ -293,6 +293,7 @@ pub fn scene(name: &str) -> Option<(Pane, &'static str, Option<ShotStep>)> {
         "google-read" => (Pane::Google, "gmail=read", None),
         "google-none" => (Pane::Google, "gmail=none", None),
         "google-scope" => (Pane::Google, "gmailstate=scope", None),
+        "google-calendar-read" => (Pane::Google, "calendar=read", None),
         _ => return None,
     })
 }
